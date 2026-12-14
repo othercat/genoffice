@@ -1,0 +1,229 @@
+.studio-toggle,
+.studio button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  border-radius: 7px;
+  padding: 6px 9px;
+  line-height: 1.45;
+}
+.studio button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.studio-toggle {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  margin-inline: 3px 6px;
+}
+.studio-toggle[aria-pressed='true'],
+.studio-toggle:hover {
+  background: var(--tab-active-bg);
+  box-shadow: var(--tab-active-ring);
+}
+.studio {
+  position: fixed;
+  top: 40px;
+  bottom: 0;
+  left: 0;
+  background: var(--surface-subtle);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  border-right: 1px solid var(--border);
+  line-height: 1.5;
+  z-index: 2;
+}
+.studio button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.studio-head,
+.studio-bar,
+.studio-inspector header,
+.studio-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio-head {
+  padding: 15px 12px 10px 16px;
+}
+.studio-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.studio-head span,
+.studio p,
+.studio small,
+.studio code,
+.studio-caption,
+.studio-meta,
+.studio .studio-switch {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.studio-head b,
+.studio-row b,
+.studio-inspector b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio b {
+  font-weight: 600;
+}
+.studio-head b {
+  font-size: 17px;
+}
+.studio-head button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  height: 30px;
+  padding: 2px 8px;
+}
+.studio-head button:first-of-type {
+  font-size: 19px;
+  line-height: 1;
+}
+.studio-bar {
+  padding: 0 15px 12px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.studio button.studio-primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  padding-inline: 15px;
+}
+.studio button.studio-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.studio-empty {
+  margin: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+}
+.studio-empty svg {
+  color: var(--accent);
+  width: 28px;
+  height: 28px;
+}
+.studio p {
+  margin: 8px 16px 14px;
+}
+.studio-empty p {
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 14px 0 18px;
+}
+.studio-nav {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 100px;
+  padding: 5px 9px 12px;
+}
+.studio summary {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.studio-group > summary {
+  padding: 10px 6px;
+}
+.studio-group > summary span {
+  float: inline-end;
+  font-variant-numeric: tabular-nums;
+}
+.studio-group + .studio-group {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.studio .studio-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: start;
+  gap: 9px;
+  padding: 7px 10px;
+  margin: 1px 0;
+}
+.studio .studio-row > span {
+  flex: 1;
+  min-width: 0;
+}
+.studio .studio-row[aria-pressed='true'],
+.studio .studio-row[aria-pressed='true']:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.studio small {
+  display: block;
+  line-height: 1.5;
+}
+.studio code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+.studio small[data-warn='true'],
+.studio .studio-error {
+  color: var(--danger);
+}
+.studio .studio-error {
+  background: var(--danger-bg);
+  text-align: start;
+  padding: 10px;
+  margin: 2px 12px 9px;
+}
+.studio-inspector {
+  background: var(--surface);
+  padding: 13px 15px;
+  border-top: 1px solid var(--border);
+  max-height: 43%;
+  overflow: auto;
+}
+.studio-inspector header {
+  justify-content: space-between;
+}
+.studio-inspector b {
+  font-size: 14px;
+}
+.studio-caption {
+  margin: 3px 0 9px;
+}
+.studio-actions {
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.studio-actions button {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+.studio .studio-base {
+  text-align: start;
+  font-size: 12px;
+  color: var(--accent);
+  padding: 3px 0 9px;
+  overflow-wrap: anywhere;
+}
+.studio-meta {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

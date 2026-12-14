@@ -45,6 +45,12 @@ export default defineConfig({
       '@genoffice/electron-utils/safe-remote-url': local(
         '../../packages/electron-utils/src/safe-remote-url.ts',
       ),
+      '@genoffice/electron-utils/office-session': local(
+        '../../packages/electron-utils/src/office-session.ts',
+      ),
+      '@genoffice/electron-utils/office-probe': local(
+        '../../packages/electron-utils/src/office-probe.ts',
+      ),
       '@genoffice/electron-utils': local('../../packages/electron-utils/src/index.ts'),
       '@genoffice/ai-provider/codex-app-server': local(
         '../../packages/ai-provider/src/codex-app-server.ts',

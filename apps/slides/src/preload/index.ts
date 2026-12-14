@@ -1,3 +1,4 @@
+import { installOfficeProbe } from '@genoffice/electron-utils/office-probe'
 import type { AiPanelPrefs } from '@genoffice/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
@@ -790,3 +791,5 @@ contextBridge.exposeInMainWorld('projectApi', projectApi)
 
 // open documents dragged from the OS onto this tab as a new shell tab
 installDropOpenBridge()
+
+installOfficeProbe()

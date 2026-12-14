@@ -1,3 +1,4 @@
+import { installOfficeProbe } from '@genoffice/electron-utils/office-probe'
 import type { AiPanelPrefs } from '@genoffice/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
@@ -4872,3 +4873,5 @@ function isOptionalEnum<T extends string>(
 ): input is T | undefined {
   return input === undefined || (values as readonly unknown[]).includes(input)
 }
+
+installOfficeProbe()

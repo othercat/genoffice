@@ -1,3 +1,8 @@
+import {
+  beginOfficeSave,
+  checkOfficeTarget,
+  officeLoaded,
+} from '@genoffice/electron-utils/office-session'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   createReadStream,
@@ -3297,6 +3302,7 @@ export function registerSheetsIpc(): void {
     // an unsaved new workbook's tab already shows the untitled name; its temp
     // backing path must not become a recent file
     if (!prepared.unsavedNew) workbookOpenedHook?.(event.sender, path)
+    officeLoaded(event.sender.id, result.path ?? path, result.sha256)
     return result
   }
 
@@ -4053,6 +4059,21 @@ export function registerSheetsIpc(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.saveWorkbook, async (event, input: unknown) => {
+    const path = sessionFor(event).currentPath
+    const inPlace = (input as { mode?: string } | null)?.mode === 'save'
+    const finish = path && inPlace ? beginOfficeSave(event.sender.id, path) : undefined
+    try {
+      const result = await saveWorkbook(event, input)
+      if ('file' in result && result.file) finish?.(true, result.file.sha256)
+      else finish?.(false)
+      return result
+    } catch (err) {
+      finish?.(false)
+      throw err
+    }
+  })
+
+  async function saveWorkbook(event: Electron.IpcMainInvokeEvent, input: unknown) {
     const entry = sessionFor(event)
     const client = entry.client
     const request = resolveTransferredEdits(entry, workbookSaveRequestSchema.parse(input))
@@ -4155,6 +4176,7 @@ export function registerSheetsIpc(): void {
       }
     }
 
+    checkOfficeTarget(event.sender.id, targetPath)
     const mutation = await writeWorkbookTo(client, session, request, targetPath)
 
     if (csvInPlace && session.csvSourcePath !== undefined && request.csvContent !== undefined) {
@@ -4235,7 +4257,7 @@ export function registerSheetsIpc(): void {
     // persisted, so the original's recovery copy must not re-offer it.
     if (session.restoreTarget !== undefined) clearWorkbookRecovery(session.restoreTarget)
     return { canceled: false, file, touchedEntries: mutation.touchedEntries }
-  })
+  }
 
   // Chunked upload for edit sets too large to inline in one save request:
   // the renderer opens a transfer, streams ordered slices, then references

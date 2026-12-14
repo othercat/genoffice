@@ -1,3 +1,4 @@
+import { StudioToggle } from './Studio'
 import { FileBadge } from './file-badge'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
@@ -176,7 +177,13 @@ export function renamedFileName(currentPath: string, typedName: string): string 
   return ext ? `${typedName}.${ext}` : typedName
 }
 
-export function TabBar() {
+export function TabBar({
+  studioOpen,
+  toggleStudio,
+}: {
+  studioOpen: boolean
+  toggleStudio: () => void
+}) {
   const { t } = useI18n()
   const [tabs, setTabs] = useState<TabSummary[]>([])
   const stripRef = useRef<HTMLDivElement>(null)
@@ -473,6 +480,7 @@ export function TabBar() {
   return (
     <div className="tab-bar">
       <div className="tab-bar-drag-spacer" />
+      <StudioToggle open={studioOpen} toggle={toggleStudio} />
       {!IS_MAC && (
         <button
           className="tab-app-menu-btn"

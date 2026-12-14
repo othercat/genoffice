@@ -779,6 +779,14 @@ export function App({
   /// The workbook's refreshable data connections (web queries for now).
   const [queryConnections, setQueryConnections] = useState<QueryConnection[]>([])
   const [pendingEdits, setPendingEdits] = useState(0)
+  useEffect(
+    () =>
+      window.studioEditor?.observe(() => ({
+        path: workbookFile?.path ?? null,
+        dirty: pendingEdits > 0 || editingCellRef.current,
+      })),
+    [workbookFile, pendingEdits],
+  )
   /// The note-picture lookup reads the file through a ref: the hover-card
   /// install lives once per runtime while the file changes across loads.
   const workbookFileRef = useRef<WorkbookFile | null>(null)

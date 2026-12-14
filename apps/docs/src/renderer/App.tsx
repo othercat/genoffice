@@ -8497,6 +8497,14 @@ export function App() {
   const anyDirtyRef = useRef(false)
   const hasUnsavedChanges = isDocDirty(fileCtxRef.current)
   anyDirtyRef.current = hasUnsavedChanges
+  useEffect(
+    () =>
+      window.studioEditor?.observe(() => ({
+        path: doc?.filePath ?? null,
+        dirty: anyDirtyRef.current || dirtyRef.current,
+      })),
+    [doc?.filePath],
+  )
 
   // close guard: the main process queries dirty state before closing a tab/window; choosing "Save" runs a full save and reports back
   useEffect(() => {

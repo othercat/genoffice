@@ -432,6 +432,7 @@ import { runHeadlessExport, type HeadlessExporters } from './headless-export'
 import { tabKeyAction } from './tab-keys'
 import { TabManager } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
+import { registerStudio } from './studio'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
 import { duplicateDocumentFile } from './tab-duplicate'
 import { closeTabsInOrder, createRecentlyClosedTracker } from './tab-lifecycle'
@@ -7820,6 +7821,12 @@ registerAiNamingIpc(() => currentLang())
 registerProjectIpc()
 registerDocsIpc()
 registerHomeIpc()
+registerStudio({
+  window: () => shellWindow,
+  tabs: ensureTabManager,
+  open: routeDocumentPath,
+  detached: findDetachedTabByPath,
+})
 registerIntegrationsIpc({
   settingsPath: APP_SETTINGS_PATH,
   window: () => shellWindow,

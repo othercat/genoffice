@@ -1218,6 +1218,14 @@ export function App() {
   // Save/export flows live in file-actions.ts; the editing-active flag lets ⌘S wait for the edit overlay to commit
   const editingActiveRef = useRef(false)
   editingActiveRef.current = !!editing || !!editingCell
+  useEffect(
+    () =>
+      window.studioEditor?.observe(() => ({
+        path,
+        dirty: dirty || editingActiveRef.current || !!notesDraftRef.current || !!smartArtInline,
+      })),
+    [path, dirty, smartArtInline],
+  )
   /** Set while the AI annotation popover is open (assigned below, next to askState) */
   const askOpenRef = useRef(false)
 

@@ -1,3 +1,4 @@
+import type { StudioApi } from '../shared/studio-api'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import {
@@ -936,3 +937,14 @@ installDropOpenBridge((target) => {
     target.closest('[data-docs-drop-tab-id]')?.getAttribute('data-docs-drop-tab-id') ?? undefined
   )
 })
+
+const studio: StudioApi = {
+  request: (action) => ipcRenderer.invoke('studio:request', action),
+  panel: (open) => ipcRenderer.send('studio:panel', open),
+  onChanged(handler) {
+    const listener = () => handler()
+    ipcRenderer.on('studio:changed', listener)
+    return () => ipcRenderer.removeListener('studio:changed', listener)
+  },
+}
+contextBridge.exposeInMainWorld('officeStudio', studio)

@@ -1,3 +1,8 @@
+import {
+  beginOfficeSave,
+  checkOfficeTarget,
+  officeLoaded,
+} from '@genoffice/electron-utils/office-session'
 import { createHash, randomUUID } from 'node:crypto'
 import { handOffBytes } from './byte-handoff'
 import {
@@ -7929,6 +7934,7 @@ async function loadDocx(
   markDiskEncrypted(wcId, filePath, encrypted)
   // record the on-disk file, not the recovery copy: what matters is what save would overwrite
   await rememberDiskState(wcId, filePath, hash)
+  if (!recovered) officeLoaded(wcId, filePath, hash)
   return {
     path: filePath,
     name: basename(filePath),
@@ -8931,11 +8937,13 @@ export function registerDocsIpc(): void {
   ipcMain.handle(
     'docs:save',
     async (event, filePath: string, data: ArrayBuffer, auto?: boolean) => {
+      let finish: ReturnType<typeof beginOfficeSave>
       try {
         // only paths this renderer opened or chose via save-as may be overwritten
         if (typeof filePath !== 'string' || !canDocWrite(event.sender.id, filePath)) {
           return { ok: false, error: 'save target is not an opened document' }
         }
+        finish = beginOfficeSave(event.sender.id, filePath)
         if (await diskChangedExternally(event.sender.id, filePath)) {
           // autosave must never clobber another program's edits silently; the
           // renderer stays dirty and the next manual save raises the dialog
@@ -8967,13 +8975,15 @@ export function registerDocsIpc(): void {
         const passwordState = snapshotDocPassword(event.sender.id, filePath)
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
+        checkOfficeTarget(event.sender.id, filePath)
         await atomicWriteFile(filePath, bytes)
         // Teardown may have cleared all in-memory secrets while the atomic
         // write was pending. Never resurrect state for an orphaned renderer.
         if (tornDownWcIds.has(event.sender.id)) {
           return { ok: false, error: 'save target is not an opened document' }
         }
-        await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
+        const savedHash = sha256Hex(bytes)
+        await rememberDiskState(event.sender.id, filePath, savedHash)
         if (tornDownWcIds.has(event.sender.id)) {
           return { ok: false, error: 'save target is not an opened document' }
         }
@@ -8992,6 +9002,8 @@ export function registerDocsIpc(): void {
         )
         clearRecoveryCopy(filePath)
         pushRecent(filePath)
+        finish?.(true, savedHash)
+        finish = undefined
         return {
           ok: true,
           passwordIntentPending,
@@ -8999,6 +9011,8 @@ export function registerDocsIpc(): void {
         }
       } catch (err) {
         return { ok: false, error: String(err) }
+      } finally {
+        finish?.(false)
       }
     },
   )
@@ -9149,6 +9163,7 @@ export function registerDocsIpc(): void {
         )
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
+        checkOfficeTarget(event.sender.id, result.filePath)
         await atomicWriteFile(result.filePath, bytes)
         if (tornDownWcIds.has(event.sender.id)) return { ok: false }
         allowDocWrite(event.sender.id, result.filePath)
@@ -9261,6 +9276,7 @@ export function registerDocsIpc(): void {
         const passwordState = snapshotDocPassword(event.sender.id, null)
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
+        checkOfficeTarget(event.sender.id, filePath)
         await atomicWriteFile(filePath, bytes)
         // teardown may have happened while the write was in flight — only a file
         // this handler created is safe to roll back; an overwritten one stays

@@ -1,3 +1,8 @@
+import {
+  beginOfficeSave,
+  checkOfficeTarget,
+  officeLoaded,
+} from '@genoffice/electron-utils/office-session'
 /**
  * GenOffice Slides main process — pptx parsing/render-tree building/edit application/saving all live
  * here (Node side). The renderer only gets plain-data RenderSlide; edit intents are sent back
@@ -734,6 +739,7 @@ export async function saveSessionDeckTo(session: Session, filePath: string): Pro
   // yet (the dialog-driven paths always land in an existing folder)
   await mkdir(dirname(filePath), { recursive: true })
   const metaRevAtSave = session.metaRev ?? 0
+  for (const id of attachedIds(session)) checkOfficeTarget(id, filePath)
   await writeDeckFile(session.opened, filePath)
   session.path = filePath
   autosaveBackoff.delete(filePath)
@@ -918,6 +924,11 @@ function requestRendererSave(contents: WebContents): Promise<boolean> {
     })
     contents.send('slides:close-save-request')
   })
+}
+
+export function slidesShared(webContentsId: number) {
+  const session = sessions.get(webContentsId)
+  return !!session && [...attachedIds(session)].length > 1
 }
 
 export function slidesIsDirty(webContentsId: number): boolean {
@@ -1203,6 +1214,7 @@ async function openAndBuild(
   let slides = buildAllRenderSlides(opened, fitWidthPx)
   // If the first layout pass had complex-script misses (Arabic/Thai etc.), re-lay out once with renderer-measured widths
   if (await refineComplexWidths(wc)) slides = buildAllRenderSlides(opened, fitWidthPx)
+  officeLoaded(wc.id, path, createHash('sha256').update(bytes).digest('hex'))
   return {
     path,
     slides,
@@ -6140,6 +6152,7 @@ export function registerSlidesIpc(): void {
         if (!now || !ops.length) throw new Error(`${linked.path}: ${tm('errUnreadable')}`)
         if (!runTxn(now.opened, { ops }).applied) return 'cancel'
         linked.opened = now.opened
+        checkOfficeTarget(e.sender.id, linked.path!)
         await writeDeckFile(linked.opened, linked.path!)
         return 'kept'
       } catch (err) {
@@ -7553,7 +7566,9 @@ export function registerSlidesIpc(): void {
       await pushRecent(session.path)
       slidesOpenedHook?.(e.sender, session.path)
     }
+    let finish: ReturnType<typeof beginOfficeSave>
     try {
+      finish = beginOfficeSave(e.sender.id, session.path)
       const metaRevAtSave = session.metaRev ?? 0
       await writeDeckFile(session.opened, session.path)
       autosaveBackoff.delete(session.path)
@@ -7565,12 +7580,11 @@ export function registerSlidesIpc(): void {
       // but the renderer still expects the render tree in the response.
       commitSaved(session.opened)
       if ((session.metaRev ?? 0) === metaRevAtSave) session.metaDirty = false
-      return {
-        ok: true,
-        path: session.path,
-        slides: buildAllRenderSlides(session.opened, session.fitWidthPx),
-      }
+      const slides = buildAllRenderSlides(session.opened, session.fitWidthPx)
+      finish?.(true)
+      return { ok: true, path: session.path, slides }
     } catch (err) {
+      finish?.(false)
       return { ok: false, error: String(err) }
     }
   })
@@ -7587,6 +7601,7 @@ export function registerSlidesIpc(): void {
     if (r.canceled || !r.filePath) return { ok: false }
     try {
       const metaRevAtSave = session.metaRev ?? 0
+      checkOfficeTarget(e.sender.id, r.filePath)
       await writeDeckFile(session.opened, r.filePath)
       session.path = r.filePath
       autosaveBackoff.delete(r.filePath)

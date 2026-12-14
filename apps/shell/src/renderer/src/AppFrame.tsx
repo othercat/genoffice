@@ -1,3 +1,5 @@
+import { Studio } from './Studio'
+import { STUDIO_WIDTH } from '../../shared/studio-api'
 import { useEffect, useState } from 'react'
 import { Home } from './Home'
 import { Onboarding } from './Onboarding'
@@ -10,6 +12,14 @@ interface AppFrameProps {
 }
 
 export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
+  const [studioOpen, setStudioOpen] = useState(
+    () => localStorage.getItem('studio.panel') !== 'closed',
+  )
+  const [activePath, setActivePath] = useState<string>()
+  useEffect(() => {
+    window.officeStudio.panel(studioOpen)
+    localStorage.setItem('studio.panel', studioOpen ? 'open' : 'closed')
+  }, [studioOpen])
   const [homeActive, setHomeActive] = useState(true)
   const [showOnboarding, setShowOnboarding] = useState(!initialOnboardingSeen)
   const [starPromptDocOpens, setStarPromptDocOpens] = useState<number | null>(null)
@@ -17,6 +27,7 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
   useEffect(() => {
     const applyTabs = (tabs: Awaited<ReturnType<typeof window.aiOfficeTabs.list>>) => {
       const active = tabs.find((tab) => tab.active)
+      setActivePath(active?.filePath)
       setHomeActive(!active || active.kind === 'home')
     }
     void window.aiOfficeTabs.list().then(applyTabs)
@@ -50,10 +61,17 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
 
   return (
     <div className="app-frame">
-      <TabBar />
+      <TabBar studioOpen={studioOpen} toggleStudio={() => setStudioOpen((v) => !v)} />
+      {studioOpen && <Studio activePath={activePath} />}
       {/* docs/sheets tabs render as WebContentsView children of this window, positioned
        * by the main process to cover this area — only Home paints its own content here. */}
-      <div className="app-frame-content" style={{ visibility: homeActive ? 'visible' : 'hidden' }}>
+      <div
+        className="app-frame-content"
+        style={{
+          marginLeft: studioOpen ? STUDIO_WIDTH : 0,
+          visibility: homeActive ? 'visible' : 'hidden',
+        }}
+      >
         <Home />
       </div>
       {/* editor WebContentsViews paint above ALL shell DOM, so the overlay only

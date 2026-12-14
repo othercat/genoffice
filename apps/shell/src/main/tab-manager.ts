@@ -1,3 +1,4 @@
+import { STUDIO_WIDTH } from '../shared/studio-api'
 import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { basename, join } from 'node:path'
 import { realpathSync } from 'node:fs'
@@ -52,6 +53,7 @@ import {
   requestSlidesClose,
   setActiveSlidesWebContents,
   slidesIsDirty,
+  slidesShared,
 } from '../../../slides/src/main/slides-main'
 import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
@@ -227,6 +229,21 @@ export class TabManager {
     return this.untitledTitleFor?.(kind) ?? fallback
   }
 
+  private studioPanel = false
+  setStudioPanel(open: boolean) {
+    this.studioPanel = open
+    this.layout()
+  }
+
+  studioDirty(id: string) {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab?.view) return true
+    const wc = tab.view.webContents.id
+    if (tab.kind === 'slides') return slidesIsDirty(wc) || slidesShared(wc)
+    if (tab.kind === 'sheets') return sheetsPendingEditCount(wc) > 0
+    return tab.kind !== 'docs'
+  }
+
   private contentBounds(): Rectangle {
     const { width, height } = this.shellWindow.getContentBounds()
     if (this.htmlFullScreenId !== null && this.htmlFullScreenId === this.activeId) {
@@ -240,7 +257,8 @@ export class TabManager {
     // grows with it — positioning the view at the unscaled constant would paint
     // the document underneath a taller tab strip.
     const strip = tabStripHeight(this.uiScale())
-    return { x: 0, y: strip, width, height: Math.max(0, height - strip) }
+    const x = this.studioPanel ? Math.round(STUDIO_WIDTH * this.uiScale()) : 0
+    return { x, y: strip, width: Math.max(1, width - x), height: Math.max(0, height - strip) }
   }
 
   /** Grow/restore a tab view over the tab strip on request (slides show fullscreen) */
