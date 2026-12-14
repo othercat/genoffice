@@ -42,6 +42,7 @@ import {
   onUiScaleChanged,
   readUiScale,
 } from './ui-scale'
+import appIconPath from '../../build/icon.png?asset'
 import menuDocxIcon1x from './assets/menu-docx.png?asset'
 import menuDocxIcon2x from './assets/menu-docx@2x.png?asset'
 import menuXlsxIcon1x from './assets/menu-xlsx.png?asset'
@@ -4601,6 +4602,7 @@ function createShellWindow(): void {
     minWidth: SHELL_WINDOW_MIN_WIDTH,
     minHeight: SHELL_WINDOW_MIN_HEIGHT,
     title: 'GenOffice',
+    ...(!app.isPackaged && process.platform !== 'darwin' ? { icon: appIconPath } : {}),
     // Paint the theme's surface before the renderer's first frame so the window
     // does not flash white in dark mode. nativeTheme.themeSource is already set
     // from the saved theme in app.whenReady, before this window is created.
@@ -7999,6 +8001,8 @@ app.whenReady().then(async () => {
   ownsOpenDocumentsRegistry = true
   publishOpenDocuments(OPEN_DOCUMENTS_PATH(), [])
   if (!app.isPackaged) {
+    // Development launches use the stock Electron bundle on macOS.
+    if (process.platform === 'darwin') app.dock?.setIcon(appIconPath)
     try {
       writeFileSync(devPidFile(), String(process.pid))
     } catch {

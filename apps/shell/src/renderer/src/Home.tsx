@@ -7,6 +7,7 @@ import type {
   ReactElement,
 } from 'react'
 import logoLockup from './assets/genoffice-logo.svg'
+import appIcon from './assets/app-icon.png'
 import { KbAskPanel } from './KbAskPanel'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
@@ -3466,6 +3467,7 @@ export function Home() {
         style={sidebarWidth === null ? undefined : { width: sidebarWidth }}
       >
         <div className="sidebar-logo">
+          <img className="logo-symbol" src={appIcon} alt="" />
           <img className="logo-lockup" src={logoLockup} alt="GenOffice" />
         </div>
         <nav className="sidebar-nav">

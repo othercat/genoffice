@@ -136,10 +136,18 @@ body.vib .home {
   margin-bottom: 20px;
 }
 
+.logo-symbol {
+  width: 38px;
+  height: 38px;
+}
+
+/* Show the original vector wordmark alongside the full-color app icon. */
 .logo-lockup {
   display: block;
   height: 28px;
-  width: auto;
+  width: 94px;
+  object-fit: cover;
+  object-position: right;
   filter: invert(var(--logo-invert));
 }
 

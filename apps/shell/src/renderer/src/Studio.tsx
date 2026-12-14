@@ -8,6 +8,7 @@ import {
 } from '../../shared/studio-api'
 import { studioText, type StudioKey } from './i18n/studio'
 import { FileBadge } from './file-badge'
+import appIcon from './assets/app-icon.png'
 import { useI18n } from './locale'
 import './studio.css'
 
@@ -18,20 +19,7 @@ declare global {
 }
 const extension = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
 function OfficeMark() {
-  return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.55"
-      aria-hidden="true"
-    >
-      <rect x="2" y="3" width="16" height="14" rx="3" />
-      <path d="M8 3v14M4.5 7h1M4.5 10h1" />
-    </svg>
-  )
+  return <img src={appIcon} width={22} height={22} alt="" draggable={false} />
 }
 export function StudioToggle({ open, toggle }: { open: boolean; toggle: () => void }) {
   const { lang } = useI18n()

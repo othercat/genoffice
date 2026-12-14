@@ -116,10 +116,9 @@
   border-radius: 12px;
   padding: 20px;
 }
-.studio-empty svg {
-  color: var(--accent);
-  width: 28px;
-  height: 28px;
+.studio-empty img {
+  width: 44px;
+  height: 44px;
 }
 .studio p {
   margin: 8px 16px 14px;
