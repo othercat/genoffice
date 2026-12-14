@@ -1,6 +1,6 @@
 # Task 01: A real project workspace inside GenOffice
 
-Status: ready for implementation; not started by this planning commit.
+See the [delivery report](reports/TASK-01.md) for the implementation, launch commands and acceptance evidence.
 Code baseline: fa5b3a04aaaa15781f5ec38645cbbb2f7bb7490f.
 Primary acceptance machine: the user's Apple Silicon Mac.
 

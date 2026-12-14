@@ -1,6 +1,6 @@
 # Office Studio planning baseline
 
-Status: approved product direction; implementation has not started in this document set.
+The [Task 01 delivery report](reports/TASK-01.md) covers the first working build, native acceptance and remaining limits.
 Date: 2026-12-14 (Asia/Shanghai).
 Owner: Richard Li.
 Repository: [othercat/genoffice](https://github.com/othercat/genoffice).
