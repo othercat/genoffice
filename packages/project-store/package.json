@@ -6,12 +6,16 @@
   "type": "module",
   "description": "Local project-based document storage and chat history persistence (no Electron dependency)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./studio": "./src/studio.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
