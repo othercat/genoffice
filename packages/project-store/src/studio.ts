@@ -34,6 +34,12 @@ export interface StudioDocument {
   format: OfficeFormat
   workingPath: string
   currentArtifactId: string
+  presentation?: {
+    planId: string
+    version: string
+    locked: number[]
+    stamps: Record<string, string>
+  }
   pending?: Adoption
   reload?: Adoption
 }
@@ -44,7 +50,7 @@ export interface StudioArtifact {
   sizeBytes: number
   sha256: string
   role: 'source' | 'material' | 'checkpoint' | 'candidate' | 'export'
-  producer: 'import' | 'manual' | 'external' | 'exporter'
+  producer: 'import' | 'manual' | 'external' | 'exporter' | 'ppt-master'
   documentId?: string
   reviewStatus: 'accepted' | 'unreviewed' | 'rejected'
   basedOn?: InputRef
@@ -262,6 +268,25 @@ function validate(p: StudioProject) {
     requireState(
       a.documentId === d.id && a.reviewStatus === 'accepted' && formatOf(a.path) === d.format,
     )
+    if (d.presentation) {
+      const { planId, version, locked, stamps } = d.presentation
+      const plan = byId(p.artifacts, planId)
+      requireState(
+        d.format === 'pptx' &&
+          plan.role === 'material' &&
+          plan.producer === 'ppt-master' &&
+          extname(plan.path) === '.json' &&
+          typeof version === 'string' &&
+          Array.isArray(locked) &&
+          locked.every((i) => Number.isSafeInteger(i) && i >= 0 && i < 100) &&
+          stamps &&
+          typeof stamps === 'object' &&
+          !Array.isArray(stamps) &&
+          Object.entries(stamps).every(
+            ([i, hash]) => /^\d{1,2}$/.test(i) && /^[0-9a-f]{64}$/.test(hash),
+          ),
+      )
+    }
     const intent = d.pending ?? d.reload
     if (intent) {
       const next = byId(p.artifacts, intent.next.artifactId)
@@ -487,6 +512,102 @@ export class StudioStore {
         })
       }
       return entries.length > 0
+    })
+  }
+  // The guided workflow creates an independent working file. The original
+  // recipe and first slide remain available after edits, saves and restarts.
+  async startPresentation(
+    expected: number,
+    input: {
+      title: string
+      plan: Buffer
+      bytes: Buffer
+      materials: string[]
+      version: string
+      workflowHash: string
+      stamp: string
+    },
+  ) {
+    await checkOffice(input.bytes, 'pptx')
+    const id = randomUUID()
+    this.change(expected, (p) => {
+      const title = input.title
+      requireState(validName(title) && formatOf(title) === 'pptx', 'unsafePath')
+      const sources = [...new Set(input.materials)].map((key) => {
+        const a = byId(p.artifacts, key)
+        this.bytes(a)
+        return a
+      })
+      const plan = this.archive(p, input.plan, {
+        role: 'material',
+        title: title.slice(0, -5) + '.plan.json',
+        producer: 'ppt-master',
+        parentArtifactIds: sources.map((a) => a.id),
+        reviewStatus: 'accepted',
+      })
+      const runId = randomUUID()
+      const a = this.archive(p, input.bytes, {
+        title,
+        role: 'source',
+        producer: 'ppt-master',
+        documentId: id,
+        reviewStatus: 'accepted',
+        parentArtifactIds: [plan.id],
+        runId,
+      })
+      const workingPath = 'work/' + id.slice(0, 8) + '-' + title
+      syncWrite(this.path(workingPath), input.bytes)
+      p.documents.push({
+        id,
+        title,
+        format: 'pptx',
+        workingPath,
+        currentArtifactId: a.id,
+        presentation: {
+          planId: plan.id,
+          version: input.version,
+          locked: [],
+          stamps: { 0: input.stamp },
+        },
+      })
+      p.runs.push({
+        id: runId,
+        workflowId: 'presentation-wizard',
+        workflowHash: input.workflowHash,
+        executor: { kind: 'ppt-master', version: input.version },
+        status: 'completed',
+        inputs: [...sources, plan].map(inputOf),
+        outputArtifactIds: [a.id],
+        summary: 'Created the editable first slide',
+        checks: ['DrawingML', 'PPTX reopen'],
+        finishedAt: new Date().toISOString(),
+      })
+      return true
+    })
+    return id
+  }
+  updatePresentation(
+    expected: number,
+    id: string,
+    apply: (state: NonNullable<StudioDocument['presentation']>) => void,
+    plan?: Buffer,
+  ) {
+    return this.change(expected, (p) => {
+      const doc = byId(p.documents, id)
+      requireState(doc.presentation && !doc.pending && !doc.reload, 'conflict')
+      const previous = byId(p.artifacts, doc.presentation.planId)
+      this.bytes(previous)
+      apply(doc.presentation)
+      if (plan && previous.sha256 !== studioHash(plan)) {
+        doc.presentation.planId = this.archive(p, plan, {
+          title: previous.title,
+          role: 'material',
+          producer: 'ppt-master',
+          parentArtifactIds: [previous.id],
+          reviewStatus: 'accepted',
+        }).id
+      }
+      return true
     })
   }
   // expectedHash binds a native save receipt (or an explicit reconciliation)

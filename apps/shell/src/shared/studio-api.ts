@@ -1,4 +1,5 @@
 import type { StudioSnapshot } from '@genoffice/project-store/studio'
+import type { PresentationRequest, PresentationReply } from './presentation'
 
 export const STUDIO_WIDTH = 292
 export type StudioAction =
@@ -19,6 +20,7 @@ export interface StudioResult {
   error?: string
 }
 export interface StudioApi {
+  presentation(request: PresentationRequest): Promise<PresentationReply>
   request(action: StudioAction): Promise<StudioResult>
   panel(open: boolean): void
   onChanged(handler: () => void): () => void

@@ -143,33 +143,7 @@ export function createSlidesControl(deps: SlidesBridgeDeps): SlidesControl {
       }
       return wcId
     },
-    runTxn: async (wcId: number, req: SlidesTxnRequest) => {
-      const session = requireSession(wcId)
-      const result = applySessionTxn(session, req as Parameters<typeof applySessionTxn>[1])
-      if (!result) throw new Error('the deck session is gone — call create_session again')
-      // The ordinary `slides:apply-txn` path has an originating renderer that
-      // applies its own IPC return value; MCP runs in the main process, so the
-      // tab would never hear about the change — scheduleDeckBroadcast no-ops
-      // for single-window sessions. Push the fresh render to the tab ourselves
-      // (multi-window sessions already get the scheduled broadcast).
-      if (result.applied && result.slides) {
-        const ids = attachedIds(session)
-        if (ids.length < 2) {
-          const payload = {
-            slides: result.slides,
-            size: { cx: session.opened.deck.size.cx, cy: session.opened.deck.size.cy },
-          }
-          for (const id of ids) webContents.fromId(id)?.send('slides:deck-changed', payload)
-        }
-      }
-      // The render tree was only needed for the canvas push above: it carries
-      // base64 dataUrls for pictures and fills, so echoing it in the tool result
-      // would put the whole deck (and its images) into the agent's context on
-      // every op. The agent sees the transaction outcome; read_deck is the model
-      // readout.
-      const { slides: _renderTree, ...summary } = result
-      return summary
-    },
+    runTxn: async (wcId, req) => runLiveSlidesTxn(wcId, req),
     readDeck: async (wcId: number) => readDeckModel(requireSession(wcId)),
     saveDeck: async (wcId: number, filePath: string, overwrite: boolean) => {
       if (!isAbsolute(filePath)) throw new Error('path must be absolute')
@@ -184,4 +158,37 @@ export function createSlidesControl(deps: SlidesBridgeDeps): SlidesControl {
       return { path: targetPath }
     },
   }
+}
+
+export function runLiveSlidesTxn(
+  wcId: number,
+  req: SlidesTxnRequest,
+  options?: { refreshAnnotations: boolean },
+) {
+  const session = requireSession(wcId)
+  const result = applySessionTxn(session, req as Parameters<typeof applySessionTxn>[1])
+  if (!result) throw new Error('the deck session is gone — call create_session again')
+  // The ordinary `slides:apply-txn` path has an originating renderer that
+  // applies its own IPC return value. MCP and Studio run in main, so the
+  // tab would never hear about the change — scheduleDeckBroadcast no-ops
+  // for single-window sessions. Push the fresh render to the tab ourselves
+  // (multi-window sessions already get the scheduled broadcast).
+  if (result.applied && result.slides) {
+    const ids = attachedIds(session)
+    if (ids.length < 2) {
+      const payload = {
+        slides: result.slides,
+        size: { cx: session.opened.deck.size.cx, cy: session.opened.deck.size.cy },
+        ...options,
+      }
+      for (const id of ids) webContents.fromId(id)?.send('slides:deck-changed', payload)
+    }
+  }
+  // The render tree was only needed for the canvas push above: it carries
+  // base64 dataUrls for pictures and fills, so echoing it in the tool result
+  // would put the whole deck (and its images) into the agent's context on
+  // every op. The agent sees the transaction outcome; read_deck is the model
+  // readout.
+  const { slides: _renderTree, ...summary } = result
+  return summary
 }

@@ -1126,6 +1126,8 @@ export interface SlideUpdate {
 export interface DeckChange {
   slides: RenderSlide[]
   size: { cx: number; cy: number }
+  /** Studio replaced a page or shifted page indices after freezing pending edits. */
+  refreshAnnotations?: boolean
   /** Present for a partial update; omitted for a full resync. */
   order?: string[]
 }
@@ -3015,6 +3017,7 @@ export interface SlidesApi {
   onHistoryChanged: (handler: (state: { canUndo: boolean; canRedo: boolean }) => void) => () => void
   /** Another window attached to the same file changed the deck (shared session): fresh render state to apply */
   onDeckChanged: (handler: (state: DeckChange) => void) => () => void
+  onStudioPage?: (handler: (index: number) => void) => () => void
   reportCloseSaveResult: (ok: boolean) => void
   /** Mirror the autosave toggle state to the main process: files with it on save silently on close, no dialog */
   setAutoSavePref: (on: boolean) => void

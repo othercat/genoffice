@@ -619,6 +619,11 @@ const config = {
   },
   files: ['out/**'],
   extraResources: [
+    // Opt in with a clean export of the official skill, including its
+    // attribution files. Never copy a user's live skill directory by default.
+    ...(process.env.PPT_MASTER_BUNDLE_DIR
+      ? [{ from: process.env.PPT_MASTER_BUNDLE_DIR, to: 'skills/ppt-master' }]
+      : []),
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',

@@ -939,6 +939,7 @@ installDropOpenBridge((target) => {
 })
 
 const studio: StudioApi = {
+  presentation: (request) => ipcRenderer.invoke('studio:presentation', request),
   request: (action) => ipcRenderer.invoke('studio:request', action),
   panel: (open) => ipcRenderer.send('studio:panel', open),
   onChanged(handler) {

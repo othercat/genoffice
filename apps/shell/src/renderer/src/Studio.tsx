@@ -8,6 +8,7 @@ import {
 } from '../../shared/studio-api'
 import { studioText, type StudioKey } from './i18n/studio'
 import { FileBadge } from './file-badge'
+import { PresentationWizard } from './PresentationWizard'
 import appIcon from './assets/app-icon.png'
 import { useI18n } from './locale'
 import './studio.css'
@@ -36,6 +37,7 @@ export function Studio({ activePath }: { activePath?: string }) {
   const t = (key: StudioKey) => studioText(lang, key)
   const [view, setView] = useState<StudioView>()
   const [selected, setSelected] = useState('')
+  const [wizard, setWizard] = useState<{ resume?: string }>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
@@ -318,6 +320,26 @@ export function Studio({ activePath }: { activePath?: string }) {
       </section>
     )
   }
+  if (wizard && view && p)
+    return (
+      <aside aria-label={t('studio')} className="studio" style={{ width: STUDIO_WIDTH }}>
+        <PresentationWizard
+          key={p.id}
+          view={view}
+          active={active}
+          resume={wizard.resume}
+          close={() => setWizard(undefined)}
+          importFiles={importFiles}
+          open={(id) => act('open', id)}
+          save={(id) => act('save', id)}
+        />
+        {error && (
+          <button role="alert" className="studio-error" onClick={() => setError(undefined)}>
+            {t(error as StudioKey)} ×
+          </button>
+        )}
+      </aside>
+    )
   return (
     <aside aria-label={t('studio')} className="studio" style={{ width: STUDIO_WIDTH }}>
       <div className="studio-head">
@@ -343,6 +365,22 @@ export function Studio({ activePath }: { activePath?: string }) {
       )}
       {view && p ? (
         <>
+          <div className="presentation-entry">
+            <button disabled={busy} onClick={() => setWizard({})}>
+              ＋ {t('guide')}
+            </button>
+            {working?.presentation && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (active !== working.id) act('open', working.id)
+                  setWizard({ resume: working.id })
+                }}
+              >
+                {t('guideResume')} ›
+              </button>
+            )}
+          </div>
           <div className="studio-bar">
             <button className="studio-primary" disabled={busy} onClick={importFiles}>
               ＋ {t('importFiles')}
@@ -417,6 +455,17 @@ export function Studio({ activePath }: { activePath?: string }) {
           <button className="studio-primary" disabled={busy} onClick={choose}>
             {t('choose')}
           </button>
+          <div className="presentation-entry">
+            <button
+              disabled={busy}
+              onClick={() => {
+                setWizard({})
+                choose()
+              }}
+            >
+              ＋ {t('guide')}
+            </button>
+          </div>
         </div>
       )}
     </aside>

@@ -1,6 +1,7 @@
 # Office Studio planning baseline
 
 The [Task 01 delivery report](reports/TASK-01.md) covers the first working build, native acceptance and remaining limits.
+The [Task 03A presentation wizard](TASK-03A.md) covers local chapter authoring, the PPT Master 7 converter and the live editor checks.
 Date: 2026-12-14 (Asia/Shanghai).
 Owner: Richard Li.
 Repository: [othercat/genoffice](https://github.com/othercat/genoffice).
@@ -54,9 +55,9 @@ files, reuse the existing DOCX/XLSX/PPTX editors, persist stage versions, and
 handle a real external candidate without losing manual changes. A static mockup,
 a directory listing, or another planning document does not complete Task 01.
 
-OfficeCLI execution, PDF/recalculation integration, and ppt-master automation have
-their own subsequent milestones. Their absence must be shown honestly rather
-than replaced by simulated success.
+Task 03A uses PPT Master's single-page converter. OfficeCLI execution, PDF
+delivery, spreadsheet recalculation and the complete skill workflow have
+separate milestones.
 
 ## Change discipline
 

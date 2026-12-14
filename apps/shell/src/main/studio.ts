@@ -30,6 +30,8 @@ import {
   type StudioSnapshot,
 } from '@genoffice/project-store/studio'
 import type { StudioAction, StudioResult, StudioView } from '../shared/studio-api'
+import type { PresentationRequest, PresentationReply } from '../shared/presentation'
+import { present } from './presentation'
 import type { TabManager } from './tab-manager'
 import { readAppSettings, writeAppSetting } from './app-settings'
 import { OfficeWrites, matchesReply, verifiedLoad, type LoadedVersion } from './studio-handoff'
@@ -445,6 +447,62 @@ export function registerStudio(host: Host) {
       tab.webContents.send(channel, 'save')
     }
   }
+  ipcMain.handle(
+    'studio:presentation',
+    async (event, request: PresentationRequest): Promise<PresentationReply> => {
+      if (event.sender !== host.window()?.webContents || !store) return { error: 'invalidProject' }
+      if (operation) return { error: 'busy' }
+      const owner = store
+      const write = !['inspect', 'source', 'show'].includes(request.command.kind)
+      operation = true
+      try {
+        return await present(owner, request, {
+          open: host.open,
+          active(d) {
+            const path = owner.path(d.workingPath)
+            const tabs = tabsFor(path)
+            const tab = tabs[0]
+            if (!tab?.active || tab.dormant || tab.kind !== 'slides')
+              throw new StudioError('openFirst')
+            if (tabs.length !== 1 || host.detached(path) || writes.saving(path))
+              throw new StudioError('busy')
+            const wc = host.tabs().webContentsForTab(tab.id)
+            if (!wc || loaded.get(wc.id)?.path !== path) throw new StudioError('loading')
+            if (failed.get(path) === wc.id) throw new StudioError('failed')
+            if (
+              loaded.get(wc.id)?.sha256 !== byId(owner.read().artifacts, d.currentArtifactId).sha256
+            )
+              throw new StudioError('changed')
+            return wc
+          },
+          async guard(wc, d, apply) {
+            const op = randomUUID(),
+              path = owner.path(d.workingPath)
+            try {
+              await writes.guard(
+                path,
+                async () => {
+                  const status = await probe(wc, d.id, op, true, 2500)
+                  if (!status || !same(status.reply.path ?? undefined, path))
+                    throw new StudioError('busy')
+                  if (status.reply.dirty || host.tabs().studioDirty(tabsFor(path)[0]?.id ?? ''))
+                    throw new StudioError('guideSaveFirst')
+                },
+                async () => apply(),
+              )
+            } finally {
+              if (!wc.isDestroyed()) wc.send('studio:resume', op)
+            }
+          },
+        })
+      } catch (error) {
+        return { error: failure(error) }
+      } finally {
+        operation = false
+        if (write) changed()
+      }
+    },
+  )
   ipcMain.on('studio:panel', (event, open: boolean) => {
     if (event.sender === host.window()?.webContents) host.tabs().setStudioPanel(open === true)
   })

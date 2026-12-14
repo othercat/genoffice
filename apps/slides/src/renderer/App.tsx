@@ -1220,6 +1220,17 @@ export function App() {
   editingActiveRef.current = !!editing || !!editingCell
   useEffect(
     () =>
+      window.slidesApi.onStudioPage?.((index) => {
+        if (editingActiveRef.current || notesDraftRef.current || smartArtInline || !slides[index])
+          return
+        setSelectedIds([])
+        setSelectedSlides([index])
+        setCurrent(index)
+      }),
+    [slides, smartArtInline],
+  )
+  useEffect(
+    () =>
       window.studioEditor?.observe(() => ({
         path,
         dirty: dirty || editingActiveRef.current || !!notesDraftRef.current || !!smartArtInline,
@@ -1265,13 +1276,19 @@ export function App() {
   }, [refreshDeck])
   useEffect(
     () =>
-      window.slidesApi.onDeckChanged?.(({ slides: all, order }) => {
+      window.slidesApi.onDeckChanged?.(({ slides: all, order, refreshAnnotations }) => {
         setSlides((current) =>
           order
             ? (mergeBroadcastUpdate(current, { slides: all, order }, refreshDeck) ?? current)
             : all,
         )
         setCurrent((c) => Math.min(c, Math.max(0, (order?.length ?? all.length) - 1)))
+        // A guarded studio replacement can change the slide under the same
+        // index. Notes and comments are separate from the rendered shapes.
+        if (refreshAnnotations && !notesDraftRef.current) {
+          setSelectedIds([])
+          setAnnotationsNonce((n) => n + 1)
+        }
         // The broadcast also fires for undo back to a clean state — ask the
         // session instead of assuming the change dirtied it
         void window.slidesApi.isDirty?.().then((d) => setDirty(!!d))

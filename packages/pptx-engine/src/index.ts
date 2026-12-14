@@ -306,7 +306,7 @@ export {
   type AnimTarget,
 } from './animation'
 export { animOptionSections, animVariantOf } from './anim-presets'
-export { PackageArchive, PPTX_ZIP_LIMITS, assertZipWithinLimits } from './zip'
+export { PackageArchive, PPTX_ZIP_LIMITS, assertZipWithinLimits, resolveTarget } from './zip'
 export {
   connectionSiteForSide,
   connectionSitePoints,

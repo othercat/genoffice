@@ -592,6 +592,11 @@ const api: SlidesApi = {
     ipcRenderer.on('slides:history-changed', listener)
     return () => ipcRenderer.removeListener('slides:history-changed', listener)
   },
+  onStudioPage: (handler: (index: number) => void) => {
+    const listener = (_e: IpcRendererEvent, index: number) => handler(index)
+    ipcRenderer.on('slides:studio-page', listener)
+    return () => ipcRenderer.removeListener('slides:studio-page', listener)
+  },
   onDeckChanged: (handler: (state: DeckChange) => void) => {
     const listener = (_e: IpcRendererEvent, state: DeckChange) => handler(state)
     ipcRenderer.on('slides:deck-changed', listener)

@@ -48,6 +48,11 @@ project is delivered.
 
 ## Task 03: ppt-master workflow integration
 
+[Task 03A](TASK-03A.md) implements a local wizard for new presentations.
+It uses the skill's page converter and the native Slides session. The rest
+of Task 03 still covers full skill orchestration, revision of an existing
+native presentation, and delivery of a tracked final PDF.
+
 Inspect the actual installed skill before adapting anything. Preserve its
 workspace and generation/revision rules.
 
