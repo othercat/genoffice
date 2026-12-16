@@ -4,6 +4,7 @@ import { Plugin } from '@tiptap/pm/state'
 import { DOMParser as ProseMirrorDOMParser, DOMSerializer } from '@tiptap/pm/model'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import { openMathEditor } from './mathEdit'
+import { mermaidBlock, normalizeMermaidHtml, recoverMermaidText } from './mermaidPaste'
 import { matchInlineMath, strictInlineMathStart } from './mathSyntax'
 
 const StrictInlineMath = InlineMath.extend({
@@ -181,17 +182,33 @@ const MathClickEdit = Extension.create({
                   )
               })
             }
-            const parts = plain
-              ? [text]
-              : text.split(
-                  /(^[ \t]*`{3,}[^\n]*\n[\s\S]*?^[ \t]*`{3,}[ \t]*$|^[ \t]*~{3,}[^\n]*\n[\s\S]*?^[ \t]*~{3,}[ \t]*$|`+[^`]*`+)/m,
-                )
+            // The diagram's own Copy button may supply just the flowchart source.
+            const bareFlow =
+              !plain && /^(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)\b[\s\S]*-->/i.test(text.trim())
+            const parts =
+              plain || bareFlow
+                ? [text]
+                : text.split(
+                    /(^[ \t]*`{3,}[^\n]*\n[\s\S]*?^[ \t]*`{3,}[ \t]*$|^[ \t]*~{3,}[^\n]*\n[\s\S]*?^[ \t]*~{3,}[ \t]*$|`+[^`]*`+)/m,
+                  )
             parts.forEach((part, index) => {
+              const diagram = bareFlow
+                ? part.trim()
+                : !plain &&
+                  index % 2 &&
+                  part.match(
+                    /^ *(\x60{3,}|~{3,})mermaid[ \t]*\r?\n([\s\S]*?)\r?\n *\1[ \t]*$/i,
+                  )?.[2]
+              if (diagram) {
+                root.appendChild(mermaidBlock(diagram))
+                paragraph = undefined
+                return
+              }
               if (plain || index % 2) {
                 appendText(part)
                 return
               }
-              const normalized = normalizeMathDelimiters(part)
+              const normalized = normalizeMathDelimiters(recoverMermaidText(part))
               const pattern =
                 /(?<![\\$])\$\$([^$]+)\$\$|(?<![\\$])\$(?![\s$])([^$\n]*[^\s$])\$(?![\d$])/g
               let start = 0
@@ -218,7 +235,7 @@ const MathClickEdit = Extension.create({
               context,
             })
           },
-          transformPastedHTML: normalizeMathHtml,
+          transformPastedHTML: (html) => normalizeMathHtml(normalizeMermaidHtml(html)),
           handleClickOn: (view, _pos, node, nodePos, event) => {
             if (node.type.name !== 'blockMath' && node.type.name !== 'inlineMath') return false
             if (!view.editable) return false

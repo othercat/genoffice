@@ -194,3 +194,56 @@ describe('formula clipboard integration', () => {
     },
   )
 })
+
+describe('Mermaid clipboard', () => {
+  const svg =
+    '<svg id="chatgpt-mermaid-_r_918_"><style>#chatgpt-mermaid-x{font-family:test}</style>' +
+    '<g class="node" id="flowchart-A_1-0"><text>起点</text></g><g class="node" data-id="B"><text>终点</text></g>' +
+    '<g class="edgePaths"><path id="L_A_1_B_0" marker-end="url(#arrow)"/></g>' +
+    '<g class="edgeLabel"><g data-id="L_A_1_B_0"><text>结果</text></g></g></svg>'
+  it('restores two SVG graphs, their labels and surrounding marks through Markdown', async () => {
+    createEditor().view.pasteHTML(
+      '<p><strong>Before</strong></p>' + svg + '<p>Middle</p>' + svg + '<p>After</p>',
+    )
+    const saved = editor.getMarkdown()
+    expect(saved).not.toContain('font-family')
+    expect(saved).toContain('**Before**')
+    expect(saved).toContain('Middle')
+    expect(saved).toContain('After')
+    expect(saved.match(/n0 -->\|"结果"\| n1/g)).toHaveLength(2)
+    editor.commands.setContent(saved, { contentType: 'markdown' })
+    const blocks = editor.getJSON().content!.filter((n) => n.attrs?.language === 'mermaid')
+    expect(blocks).toHaveLength(2)
+    const { default: mermaid } = await import('mermaid')
+    await mermaid.parse(blocks[0].content![0].text!)
+  })
+  it('prefers embedded source and never guesses unknown edges', () => {
+    createEditor().view.pasteHTML(
+      '<div data-mermaid-source="graph LR;X-->Y">' +
+        svg +
+        '</div>' +
+        svg.replace('L_A_1_B_0', 'unknown'),
+    )
+    expect(editor.getMarkdown()).toContain('graph LR;X-->Y')
+    expect(editor.getMarkdown()).toContain('起点 · 终点 · 结果')
+    expect(editor.getMarkdown()).not.toContain('n0')
+  })
+  it('recognizes a bare flowchart copied from a diagram', () => {
+    createEditor()
+    pasteText('flowchart LR\nA --> B')
+    expect(editor.getJSON().content![0].attrs?.language).toBe('mermaid')
+  })
+  it('keeps fenced source editable', () => {
+    createEditor()
+    pasteText('Intro\n```mermaid\nflowchart LR\nA --> B\n```\nEnd')
+    expect(editor.getJSON().content!.some((n) => n.attrs?.language === 'mermaid')).toBe(true)
+    expect(editor.getMarkdown()).toContain('End')
+  })
+  it('removes only flattened ChatGPT styles outside code', () => {
+    createEditor()
+    const css = String.raw`#chatgpt-mermaid-\_r\_918\_{font-family:test;}#chatgpt-mermaid-x :root{--mermaid-font-family:test;}`
+    pasteText(css + 'UI云端\n\n```css\n' + css + '\n```')
+    expect(editor.state.doc.textContent).toContain('UI云端')
+    expect(editor.state.doc.textContent.split('font-family:test')).toHaveLength(3)
+  })
+})
