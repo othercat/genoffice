@@ -30,6 +30,29 @@ function ctx(): ActionCtx {
 }
 
 describe('slides save serialization', () => {
+  it('keeps a misnamed .PPT intact until the user saves a .pptx copy', async () => {
+    const original = { ...ctx(), path: '/test/part+.PPT', setPath: vi.fn(), setDirty: vi.fn() }
+    const write = vi.fn()
+    const pick = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValue({
+      ok: true,
+      path: '/test/part+.pptx',
+    })
+    vi.stubGlobal('window', { slidesApi: { save: write, saveAs: pick } })
+    try {
+      expect(await save(() => original, true)).toBe(false)
+      expect(pick).not.toHaveBeenCalled()
+      expect(await save(() => original)).toBe(false)
+      expect(pick).toHaveBeenCalledWith('part+.pptx')
+      expect(original.setDirty).not.toHaveBeenCalled()
+      await saveAs(() => original)
+      expect(pick).toHaveBeenLastCalledWith('part+.pptx')
+      expect(original.setPath).toHaveBeenCalledWith('/test/part+.pptx')
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps the saved deck and clears stale selection when the current index is gone', () => {
     const slide = {
       widthPx: 960,

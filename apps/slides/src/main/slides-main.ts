@@ -200,6 +200,7 @@ import {
   getSlideAnimations,
   type AnimTarget,
   listEmbeddedFonts,
+  hasPptxZipHeader,
   openPptx,
   mergeSlideFromPptx,
   extractMergeSlideSource,
@@ -1029,17 +1030,15 @@ async function maybeRecoverBytes(
   return { bytes: original, recovered: false }
 }
 
-/**
- * An .odp opens only as a converted .pptx deck: confirm the lossy import,
- * pick the destination (the sibling .pptx by default), convert, write the
- * file and open it — the explicit-destination flow the PDF "Export as
- * PowerPoint" path already uses, so every later Save lands in the copy the
- * user chose. Anything that is not an .odp passes through unchanged; null
- * cancels the open.
- */
+/** Only legacy PowerPoint and ODF need a converted copy. Null cancels the open. */
 async function preparePresentationForOpen(filePath: string): Promise<string | null> {
   const extension = deckExtension(filePath)
-  if (extension !== 'odp' && extension !== 'otp' && extension !== 'ppt') return filePath
+  if (extension !== 'odp' && extension !== 'otp' && extension !== 'ppt') {
+    return (await rejectLegacyPpt(filePath)) ? null : filePath
+  }
+  // Some senders give a native PPTX a .ppt suffix. Let openAndBuild validate
+  // the package normally, without a lossy import prompt or a write on open.
+  if (extension === 'ppt' && hasPptxZipHeader(await readDeckHeader(filePath))) return filePath
   // a legacy .ppt rides the same flow as the ODF decks: confirm the lossy
   // import, pick the destination, convert, write atomically and open the copy
   const legacyPpt = extension === 'ppt'
@@ -1106,25 +1105,24 @@ async function preparePresentationForOpen(filePath: string): Promise<string | nu
   return r.filePath
 }
 
-/**
- * .ppt (97-2003 binary compound document) and encrypted OOXML are unsupported: show an actionable message instead of a parse error.
- * Detection uses the magic number rather than the extension -- a binary ppt with a renamed suffix is caught too. A CFB containing an
- * EncryptedPackage stream is a password-protected pptx and gets dedicated copy (instead of being mislabeled as the legacy format).
- */
-async function rejectLegacyPpt(path: string): Promise<boolean> {
-  let head: Buffer
+async function readDeckHeader(path: string): Promise<Buffer> {
   try {
     const fh = await open(path, 'r')
     try {
-      head = Buffer.alloc(8)
-      await fh.read(head, 0, 8, 0)
+      const head = Buffer.alloc(8)
+      const { bytesRead } = await fh.read(head, 0, head.length, 0)
+      return head.subarray(0, bytesRead)
     } finally {
       await fh.close()
     }
   } catch {
-    return false
+    return Buffer.alloc(0)
   }
-  if (!isCfbHeader(head)) return false
+}
+
+/** A .pptx with a CFB header may be password-protected or a renamed binary deck. */
+async function rejectLegacyPpt(path: string): Promise<boolean> {
+  if (!isCfbHeader(await readDeckHeader(path))) return false
   let kind: 'legacy' | 'encrypted' = 'legacy'
   try {
     kind = cfbKind(await readFile(path)) ?? 'legacy'
@@ -1892,7 +1890,6 @@ export function registerSlidesIpc(): void {
     if (r.canceled || !r.filePaths[0]) return null
     const prepared = await preparePresentationForOpen(r.filePaths[0])
     if (!prepared) return null
-    if (await rejectLegacyPpt(prepared)) return null
     return openAndBuild(e.sender, prepared, fitWidthPx)
   })
 
@@ -1904,7 +1901,6 @@ export function registerSlidesIpc(): void {
     if (process.env.GENOFFICE_E2E !== '1' && !sharedPathGrants().has(e.sender.id, path)) return null
     const prepared = await preparePresentationForOpen(path)
     if (!prepared) return null
-    if (await rejectLegacyPpt(prepared)) return null
     return openAndBuild(e.sender, prepared, fitWidthPx)
   })
 
@@ -1918,10 +1914,9 @@ export function registerSlidesIpc(): void {
         if (pendingByWc.get(e.sender.id) === queued) pendingByWc.delete(e.sender.id)
         if (pendingOpenPath === queued) pendingOpenPath = null
       }
-      // A CFB file (legacy .ppt / encrypted, possibly misnamed .pptx) can never
-      // parse: tell the user and drop it, or every relaunch restores a blank tab
+      // Drop a canceled import or rejected container so a remount won't prompt again.
       const prepared = await preparePresentationForOpen(queued)
-      if (!prepared || (await rejectLegacyPpt(prepared))) {
+      if (!prepared) {
         dropQueued()
         return null
       }

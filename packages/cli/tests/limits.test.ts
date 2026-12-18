@@ -198,6 +198,16 @@ describe('package limits', () => {
     expect(r.suggestion).toContain('bomb')
   })
 
+  it('applies PPTX limits to a zipped .ppt without scanning embedded ZIPs in binary decks', () => {
+    const zip = rawZip([
+      { name: 'ppt/slides/slide1.xml', compressed: 1024, uncompressed: 200 * MB },
+    ])
+    expect(() => assertPackageWithinLimits(file('large.ppt', zip), 'ppt')).toThrow(/beyond/)
+    const ole = Buffer.from('d0cf11e0a1b11ae1', 'hex')
+    const binary = file('binary.ppt', Buffer.concat([ole, zip]))
+    expect(() => assertPackageWithinLimits(binary, 'ppt')).not.toThrow()
+  })
+
   it('applies the pptx family limits to a macro-enabled slideshow extension', () => {
     // .ppsm is the macro-enabled PowerPoint Slideshow format, the same container
     // as .ppsx. It was missing from FAMILY, so assertPackageWithinLimits took the

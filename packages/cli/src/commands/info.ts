@@ -6,6 +6,7 @@ import { csvInfo } from '../formats/csv'
 import { pdfInfo } from '../formats/pdf'
 import { workbookSummary } from '../formats/xlsx'
 import { extension, readInput, resolveInput } from '../fs'
+import { isZippedPpt } from '../limits'
 import type { CommandDef } from '../registry'
 import { CliError, EXIT } from '../result'
 
@@ -18,7 +19,8 @@ export const infoCommand: CommandDef = {
   options: [{ name: 'password', value: 'pw', description: 'password for an encrypted PDF' }],
   async run(args, ctx) {
     const path = resolveInput(args.positionals[0], ctx)
-    const ext = extension(path)
+    const suffix = extension(path)
+    const ext = suffix === 'ppt' && isZippedPpt(path) ? 'pptx' : suffix
     const stat = statSync(path)
     const base = { path, format: ext, size_bytes: stat.size, modified: stat.mtime.toISOString() }
     const detail = await describe(path, ext, flagString(args, 'password'))

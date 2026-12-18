@@ -1202,6 +1202,11 @@ export async function openPptx(bytes: Uint8Array): Promise<OpenedPptx> {
   return { deck, archive }
 }
 
+/** Route a .ppt with a ZIP local header to openPptx, which validates the package. */
+export function hasPptxZipHeader(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4
+}
+
 /**
  * Rebuild the deck model from the archive's current entries — same result as
  * openPptx(await savePptx(opened)) without materializing the zip, whose contiguous

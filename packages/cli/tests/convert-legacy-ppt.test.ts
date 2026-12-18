@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createBlankPptx } from '@genoffice/pptx-engine'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { run, tempDir } from './helpers'
@@ -8,6 +9,31 @@ import { run, tempDir } from './helpers'
 const PPT_FIXTURE = join(__dirname, '../../file-parse/tests/fixtures/legacy-sample.ppt')
 
 describe('genoffice convert legacy .ppt → .pptx', () => {
+  it('recognizes a PPTX named .PPT and copies it without changing any bytes', async () => {
+    const dir = tempDir()
+    const input = join(dir, 'part+.PPT')
+    const out = join(dir, 'part+.pptx')
+    const bytes = Buffer.from(await createBlankPptx())
+    writeFileSync(input, bytes)
+    const info = await run(['info', input, '--json'])
+    expect(info.json().detail).toMatchObject({ format: 'pptx', slides: 1 })
+    const result = await run(['convert', input, '--to', 'pptx', '--out', out, '--json'])
+    expect(result.code).toBe(0)
+    expect(result.json().detail.slides).toBe(1)
+    expect(readFileSync(out)).toEqual(bytes)
+    expect(readFileSync(input)).toEqual(bytes)
+  })
+
+  it('does not pass through a non-presentation ZIP named .ppt', async () => {
+    const dir = tempDir()
+    const input = join(dir, 'other.ppt')
+    const zip = new JSZip().file('word/document.xml', '<document/>')
+    writeFileSync(input, await zip.generateAsync({ type: 'nodebuffer' }))
+    expect((await run(['info', input, '--json'])).code).not.toBe(0)
+    expect((await run(['convert', input, '--to', 'pptx', '--json'])).code).not.toBe(0)
+    expect(existsSync(join(dir, 'other.pptx'))).toBe(false)
+  })
+
   it('converts the real fixture deck to a package that reopens as a pptx', async () => {
     expect(existsSync(PPT_FIXTURE), 'legacy-sample.ppt fixture exists').toBe(true)
     const dir = tempDir()
@@ -42,7 +68,6 @@ describe('genoffice convert legacy .ppt → .pptx', () => {
     view.setUint16(24, 0x0009, true) // sector shift 512
     const dir = tempDir()
     const input = join(dir, 'damaged.ppt')
-    const { writeFileSync } = await import('node:fs')
     writeFileSync(input, bytes)
     const result = await run(['convert', input, '--to', 'pptx', '--json'])
     expect(result.code).not.toBe(0)

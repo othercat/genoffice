@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -123,6 +123,16 @@ describe('control endpoint', () => {
 })
 
 describe('open / selection through the control channel', () => {
+  it('targets the original path when a PPTX is named .ppt', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genoffice-ctl-'))
+    const path = join(dir, 'part+.ppt')
+    copyFileSync(PPTX, path)
+    const shell = await fakeShell(dir, () => ({ ok: true, result: { slide: 1 } }))
+    const r = await run(['open', path, '--slide', '1', '--json'], { env: shell.env })
+    expect(r.code).toBe(0)
+    expect(shell.requests).toEqual([{ cmd: 'open', path, target: { kind: 'slide', slide: 1 } }])
+  })
+
   it('open --slide asks the running shell instead of spawning the app', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'genoffice-ctl-'))
     const shell = await fakeShell(dir, () => ({

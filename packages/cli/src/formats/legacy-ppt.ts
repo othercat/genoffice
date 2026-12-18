@@ -1,15 +1,20 @@
 import { convertPptToPptx, LegacyPptError } from '@genoffice/ppt2pptx'
+import { hasPptxZipHeader, openPptx } from '@genoffice/pptx-engine'
 import { CliError, EXIT } from '../result'
 
-/**
- * .ppt → .pptx through the in-process legacy importer (stage 1: editable
- * text boxes in the original slide order and size; geometry, formatting and
- * images are later stages — the warnings ride in detail for scripts).
- */
+/** Preserve native presentations sent as .ppt without reserializing their parts. */
 export async function convertLegacyPpt(input: Uint8Array): Promise<{
   bytes: Uint8Array
   detail: Record<string, unknown>
 }> {
+  if (hasPptxZipHeader(input)) {
+    // A ZIP signature alone could also be a workbook or an arbitrary archive.
+    const { deck } = await openPptx(input)
+    return {
+      bytes: input,
+      detail: { slides: deck.slides.length, warnings: ['Already PPTX; kept the original bytes.'] },
+    }
+  }
   try {
     const result = await convertPptToPptx(input)
     return {

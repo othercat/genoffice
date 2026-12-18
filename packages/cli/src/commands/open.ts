@@ -4,6 +4,7 @@ import { flagString, type ParsedArgs } from '../args'
 import { controlEndpoint, controlRequest, waitForControlEndpoint } from '../control'
 import type { ControlTarget } from '../control-protocol'
 import { resolveInput } from '../fs'
+import { isZippedPpt } from '../limits'
 import type { CommandContext, CommandDef } from '../registry'
 import { appLaunch } from '../resources'
 import { CliError, EXIT } from '../result'
@@ -130,7 +131,7 @@ export function parseTarget(args: ParsedArgs, path: string): ControlTarget | und
     }
     return n
   }
-  if (/^\.ppt[xm]$|^\.ppsx$|^\.potx$/.test(ext)) {
+  if (/^\.ppt[xm]$|^\.ppsx$|^\.potx$/.test(ext) || (ext === '.ppt' && isZippedPpt(path))) {
     expect(['slide', 'el'], 'presentation')
     if (args.flags.slide === undefined) {
       throw new CliError(EXIT.usage, '--el needs --slide', undefined, {

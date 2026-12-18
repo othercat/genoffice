@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { DOCX_ZIP_LIMITS } from '@genoffice/docx-engine'
-import { PPTX_ZIP_LIMITS } from '@genoffice/pptx-engine'
+import { hasPptxZipHeader, PPTX_ZIP_LIMITS } from '@genoffice/pptx-engine'
 import { XLSX_ZIP_LIMITS } from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
 import { CliError, EXIT } from './result'
 
@@ -60,6 +60,16 @@ function readAt(fd: number, offset: number, length: number): Buffer {
     done += n
   }
   return done === length ? buf : buf.subarray(0, done)
+}
+
+/** Apply PPTX preflight only to zipped .ppt files, never embedded ZIPs inside OLE. */
+export function isZippedPpt(path: string): boolean {
+  const fd = openSync(path, 'r')
+  try {
+    return hasPptxZipHeader(readAt(fd, 0, 4))
+  } finally {
+    closeSync(fd)
+  }
 }
 
 function u64(buf: Buffer, at: number): number {
@@ -180,7 +190,7 @@ function refuse(message: string, detail: Record<string, unknown>, suggestion: st
  * that escape the archive. Non-OOXML extensions and non-zip files pass.
  */
 export function assertPackageWithinLimits(path: string, ext: string): void {
-  const family = FAMILY[ext]
+  const family = ext === 'ppt' && isZippedPpt(path) ? 'pptx' : FAMILY[ext]
   if (!family) return
   const limits = LIMITS[family]
   const dir = readZipDirectory(path, limits.maxParts)

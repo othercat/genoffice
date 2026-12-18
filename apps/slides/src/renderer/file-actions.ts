@@ -89,10 +89,14 @@ export async function save(getCtx: () => ActionCtx, quiet = false): Promise<bool
     const ctx = getCtx()
     await flushActiveEdit(ctx)
     await ctx.flushNotes()
-    // No name is proposed here: a save never waits on a model round-trip. An
-    // untitled deck keeps the app's own name, the localized "Untitled
-    // presentation" the main process produces in `pickDraftPath`.
-    const r = await window.slidesApi.save()
+    // A .ppt still attached to its source is a misnamed PPTX. Keep recovery
+    // snapshots, but never auto-write the source or show a dialog on blur.
+    const needsSaveAs = /\.ppt$/i.test(ctx.path ?? '')
+    if (needsSaveAs && quiet) return false
+    const r = needsSaveAs
+      ? await window.slidesApi.saveAs(defaultSaveName(ctx.path))
+      : await window.slidesApi.save()
+    if (needsSaveAs && !r.ok && !r.error) return false
     if (r.ok) {
       if (r.slides) adoptSavedSlides(ctx, r.slides)
       if (r.path) ctx.setPath(r.path)
@@ -119,6 +123,10 @@ export const afterSaves = <T>(pass: () => Promise<T>): Promise<T> => runSerializ
 
 export async function saveAs(getCtx: () => ActionCtx): Promise<void> {
   await saveAsWithName(getCtx, null)
+}
+
+function defaultSaveName(path: string | null): string {
+  return baseName(path ?? '').replace(/\.ppt$/i, '.pptx') || 'presentation.pptx'
 }
 
 /** File > Save as Template…: a .potx copy; the deck keeps its own file and its unsaved state */
@@ -177,7 +185,7 @@ export async function saveAsWithName(getCtx: () => ActionCtx, name: string | nul
     const ctx = getCtx()
     await flushActiveEdit(ctx)
     await ctx.flushNotes()
-    const target = name ?? (baseName(ctx.path ?? '') || 'presentation.pptx')
+    const target = name ?? defaultSaveName(ctx.path)
     const r = await window.slidesApi.saveAs(target)
     if (r.ok) {
       if (r.slides) adoptSavedSlides(ctx, r.slides)
