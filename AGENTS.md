@@ -2,6 +2,21 @@
 
 ## 常识
 
+### Device roles and continuity
+
+Richard keeps the same MBP14 at work and at home. It controls all GenOffice work.
+
+| Device | Location | Role |
+| --- | --- | --- |
+| MBP14 | Office and home | Sole Codex and development host. Keep the original Git checkout here. Edit, compile, build, package and run Git here. It can also run GenOffice locally. |
+| MBP16 | Office | macOS execution machine controlled from MBP14. No Codex installed. |
+| M4 Mac mini | Home | macOS execution machine controlled from MBP14. No Codex installed. |
+| RTX 3060 PC | Home | Windows execution machine for tasks Richard assigns to it, coordinated from MBP14. |
+
+When Richard says he is going home to continue on the M4, keep the current Codex conversation, work order and checkout on MBP14. Only the execution target changes. The same applies when switching back to MBP16 or selecting the 3060. Do not ask Richard to start another chat, copy a handoff prompt, install Codex or clone the repository on a worker.
+
+For remote work, verify the selected machine, account, connectivity and task authorization from MBP14. Send only the required compatible build and approved task materials. Run, debug and verify on the selected machine and identify it in the results. A change of location grants no new access or deployment permissions.
+
 ### Task output directories
 
 Keep generated task folders under `~/Workspace/<project-name>/` on each machine. For GenOffice use `~/Workspace/genoffice/<task-id>/`, for example `~/Workspace/genoffice/TASK-01/`. This includes generated samples, project workspaces, runtime bundles, isolated profiles, logs, and acceptance evidence. Never create a task folder directly in the user's home directory (`~/`). Keep the existing source checkout in place.
@@ -23,6 +38,12 @@ Keep file associations separate from installation, upgrades and launch. Register
 
 
 ## 构建与验收
+
+### PPT 单实例操作
+
+直接使用目标机上已部署且正在运行的 GenOffice，通过现有 GUI 打开、编辑和验收 PPT。操作前核对应用路径、主进程和窗口，复用当前实例，保留已打开的文档和未保存的修改。不得另起开发版、临时副本或无界面实例，也不得用会另起实例的 `slides render` 或 `--headless-export` 代替 GUI 验收。
+
+### 构建与交付
 
 源码、编译和构建均在需求方电脑的 GitHub 原工作树。Richard 指定工作机时，在该设备部署和验收已构建产物。
 
