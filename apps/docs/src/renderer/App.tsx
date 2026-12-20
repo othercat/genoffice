@@ -506,6 +506,7 @@ import { useShallowStable, useStableCallbacks } from './use-stable'
 import { FindPanel } from './components/FindPanel'
 import { ZoomDialog } from './components/ZoomDialog'
 import { TrackChangesOptionsDialog } from './components/TrackChangesOptionsDialog'
+import { withGuidePairs } from './editor/guide-revisions'
 import { displayForPrint, HighlightChangesDialog } from './components/HighlightChangesDialog'
 import { DocumentDialog, gutterMoved } from './components/DocumentDialog'
 import {
@@ -2718,9 +2719,10 @@ export function App() {
     all = false,
   ): number => {
     const live = storyRevisionsRef.current
-    const picked = targets
-      .map((t) => liveStoryRevision(live, t))
-      .filter((r): r is StoryRevision => !!r)
+    const picked = withGuidePairs(
+      live,
+      targets.map((t) => liveStoryRevision(live, t)).filter((r): r is StoryRevision => !!r),
+    )
     if (picked.length === 0 && !all) return 0
     const locs = (kind: StoryRevision['story']['kind']) =>
       picked.filter((r) => r.story.kind === kind).map((r) => r.story)
@@ -13359,9 +13361,16 @@ export function App() {
             if ('run' in phoneticGuide) {
               const { kind, noteId, run } = phoneticGuide
               const setList = kind === 'footnote' ? setFootnotes : setEndnotes
-              setList((list) =>
-                list.map((note) => (note.id === noteId ? applyNoteRuby(note, run, edit) : note)),
+              const note = (kind === 'footnote' ? footnotes : endnotes).find((n) => n.id === noteId)
+              if (!note) return false
+              const updated = applyNoteRuby(
+                note,
+                run,
+                edit,
+                trackChanges ? authorName() : undefined,
               )
+              if (updated === note) return false
+              setList((list) => list.map((n) => (n === note ? updated : n)))
               setNotesDirty(true)
               return true
             }

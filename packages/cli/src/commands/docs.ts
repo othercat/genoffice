@@ -52,7 +52,8 @@ export const docsCommand: CommandDef = {
     },
     {
       name: 'revisions',
-      description: 'read: pending changes with id, type, author, block and text',
+      description:
+        'read: pending changes and guide before/after readings. Either id resolves the pair.',
     },
     {
       name: 'styles',
@@ -87,7 +88,7 @@ export const docsCommand: CommandDef = {
     {
       name: 'track',
       description:
-        'apply: record content edits as tracked changes (author: --author, default "AI Assistant")',
+        'apply: track content and phonetic guide edits in body and notes (default author "AI Assistant")',
     },
     {
       name: 'author',
@@ -204,7 +205,7 @@ async function read(
       if (elsewhere)
         detail.revisionsElsewhere = {
           count: elsewhere,
-          note: 'tracked changes in headers, footers, footnotes or endnotes (not listed); accept_changes / reject_changes with all: true or author / type / before include them',
+          note: 'Includes note guide records already listed in revisions. Other non-body changes are reached by all, author, type or before.',
         }
     }
     if (flagBool(args, 'styles')) detail.styles = listStyles(doc)

@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
+import { buildReviewEntries } from '../src/renderer/editor/revision-filters'
+import { collectNoteRevisions, resolveNotes } from '../src/renderer/editor/story-revisions'
+import { withGuidePairs } from '../src/renderer/editor/guide-revisions'
 import { generateRubyXml, type NoteRun } from '@genoffice/docx-engine'
 import {
   applyNoteRuby,
@@ -174,6 +178,61 @@ describe('phonetic guide', () => {
     editor.commands.setTextSelection({ from: 5, to: 7 })
     expect(applyRuby(editor, rubyTargetOf(editor.state)!, { rt: '  ' }, 'zh-CN')).toBe(false)
     expect(rubies()).toEqual([])
+  })
+
+  it('shows readings and resolves a single pane pick without doubling or dropping the base', () => {
+    editor.commands.setTextSelection({ from: 5, to: 7 })
+    applyRuby(editor, rubyTargetOf(editor.state)!, { rt: 'moon' }, 'zh-CN')
+    editor.storage.trackChanges.enabled = true
+    applyRuby(editor, rubyTargetOf(editor.state)!, { rt: 'yuè liang' }, 'zh-CN')
+    const pending = collectRevisions(editor.state.doc)
+    expect(buildReviewEntries(editor.state.doc, pending).map((e) => e.excerpt)).toEqual([
+      '月亮 · yuè liang',
+      '月亮 · moon',
+    ])
+    applyRevisions(editor, [pending[0]], 'reject')
+    expect(collectRevisions(editor.state.doc)).toEqual([])
+    expect(rubies().map((r) => r.rt)).toEqual(['moon'])
+    editor.commands.setNodeSelection(5)
+    applyRuby(editor, rubyTargetOf(editor.state)!, { rt: '' }, 'zh-CN')
+    applyRevisions(editor, [collectRevisions(editor.state.doc)[1]], 'accept')
+    expect(collectRevisions(editor.state.doc)).toEqual([])
+    expect(editor.getText()).toContain('see 月亮 rise')
+    expect(rubies()).toEqual([])
+  })
+
+  it('groups a note guide spanning two deleted runs without selecting an adjacent deletion', () => {
+    const by = { author: 'Reviewer', date: '2026-01-01T00:00:00Z' }
+    const note = {
+      id: '1',
+      text: '河岸',
+      richParas: [
+        [
+          {
+            text: '河岸',
+            ruby: { rt: 'bank', xml: generateRubyXml('河岸', 'bank') },
+            ins: { ...by, id: '1' },
+          },
+          { text: '河', bold: true, del: { ...by, id: '2' } },
+          { text: '岸', italic: true, del: { ...by, id: '3' } },
+          { text: 'other', del: { ...by, id: '4' } },
+        ],
+      ],
+    }
+    const all = collectNoteRevisions(editor.state.doc, 'footnote', [note])
+    const picked = withGuidePairs(all, [all[2]])
+    expect(picked.map((r) => r.story.record.id)).toEqual(['1', '2', '3'])
+    const [restored] = resolveNotes(
+      [note],
+      picked.map((r) => r.story),
+      'reject',
+    )
+    expect(restored.richParas![0]).toMatchObject([
+      { text: '河', bold: true },
+      { text: '岸', italic: true },
+      { text: 'other', del: { id: '4' } },
+    ])
+    expect(restored.text).toBe('河岸')
   })
 
   it('changes note guides in half points, preserving the original slot for repeated edits and clearing', () => {

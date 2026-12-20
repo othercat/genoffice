@@ -1,7 +1,7 @@
 import { applyLinkFieldEdits, blockLinkFields } from './link-fields'
 import { decodeEntities } from './parse-xml-text'
 import { eqRubyOf, inlineEqFieldResults, replaceEqFields } from './eq-field'
-import { applyRevisionResolutions } from './revision-xml'
+import { applyRevisionResolutions, deletedGuideXml } from './revision-xml'
 import { patchParagraphTexts } from './text-patch'
 import type { NoteInfo, NoteRun, NoteSeparator } from './types'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
@@ -229,12 +229,28 @@ function separatorEntries(kind: NoteKind): string {
   )
 }
 
+/** Wrappers belong outside w:r. Keep the complete original (including EQ
+ * instructions and formatting) so rejecting the edit can restore it. */
+function replaceGuideXml(
+  old: string,
+  next: string,
+  attrs: NoteRevAttrs,
+  revision?: NoteRev,
+): string {
+  if (!revision) return next
+  return (
+    (next ? `<w:ins${attrs(revision)}>${next}</w:ins>` : '') +
+    `<w:del${attrs(revision)}>${deletedGuideXml(old)}</w:del>`
+  )
+}
+
 /** Keep the note's paragraph properties, bookmarks and unedited fields. A legacy
  * guide becomes native ruby only when its settings or text were changed. */
-function patchNoteGuides(xml: string, paragraphs: NoteRun[][]): string {
+function patchNoteGuides(xml: string, paragraphs: NoteRun[][], attrs: NoteRevAttrs): string {
+  const live = paragraphs.map((runs) => runs.filter((r) => !r.del))
   const native: NoteRun[] = []
   const legacy: NoteRun[] = []
-  for (const run of paragraphs.flat()) {
+  for (const run of live.flat()) {
     if (run.editedGuide === 'new') continue
     if (!run.ruby && !run.editedGuide) continue
     const kind = run.editedGuide ?? (run.ruby?.eqXml ? 'eq' : 'ruby')
@@ -245,42 +261,52 @@ function patchNoteGuides(xml: string, paragraphs: NoteRun[][]): string {
     run.ruby?.xml ?? '<w:t xml:space="preserve">' + escapeXmlText(run.text) + '</w:t>'
   let i = 0
   const patched = xml.replace(
-    /(<w:r(?:\s[^>]*)?>\s*)?(<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>)(\s*<\/w:r>)?/g,
+    /(<w:r(?:\s[^>]*)?>\s*(?:<w:rPr\b[^>]*\/>|<w:rPr\b[^>]*>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?\s*)?(<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>)(\s*<\/w:r>)?/g,
     (original, open, ruby, close) => {
+      if (ruby.includes('<w:delText')) return original
       const run = native[i++]
       if (!run?.editedGuide) return original
+      if (run.ins && !(open && close)) throw new Error('Cannot track a guide sharing a run')
+      let next = (open ?? '') + content(run) + (close ?? '')
       // Unwrap the base runs verbatim when they carry their own formatting.
       if (!run.ruby && open && close) {
         const base = /<w:rubyBase>([\s\S]*?)<\/w:rubyBase>/.exec(ruby)?.[1]
-        if (base?.includes('<w:rPr') && notePlainText(base) === run.text) return base
+        if (base?.includes('<w:rPr') && notePlainText(base) === run.text) next = base
       }
-      return (open ?? '') + content(run) + (close ?? '')
+      return replaceGuideXml(original, next, attrs, run.ins)
     },
   )
   let j = 0
-  const updated = replaceEqFields(patched, (instr, rPr) => {
+  const updated = replaceEqFields(patched, (instr, rPr, original) => {
     if (!eqRubyOf(instr)) return undefined
     const run = legacy[j++]
-    return run?.editedGuide ? '<w:r>' + rPr + content(run) + '</w:r>' : undefined
+    return run?.editedGuide
+      ? replaceGuideXml(original, '<w:r>' + rPr + content(run) + '</w:r>', attrs, run.ins)
+      : undefined
   })
   // New guides have no original slot. Insert them after patching the old ones
   // so they can never shift the indexes of native or legacy guides.
   let index = 0
   return updated.replace(NOTE_PARAGRAPH_RE, (para) => {
-    const runs = paragraphs[index++]
+    const runs = live[index++]
     if (!runs?.some((r) => r.editedGuide === 'new' && r.ruby)) return para
-    return insertNoteGuides(para, runs, index === 1)
+    return insertNoteGuides(para, runs, index === 1, attrs)
   })
 }
 
 /** Splice guides into plain w:t spans, keeping the paragraph, marks and surrounding runs intact. */
-function insertNoteGuides(para: string, runs: NoteRun[], first: boolean): string {
+function insertNoteGuides(
+  para: string,
+  runs: NoteRun[],
+  first: boolean,
+  attrs: NoteRevAttrs,
+): string {
   const text = notePlainText(para)
   let offset = first ? text.length - text.trimStart().length : 0
-  const guides: { start: number; end: number; xml: string }[] = []
+  const guides: { start: number; end: number; xml: string; ins?: NoteRev }[] = []
   for (const run of runs) {
     if (run.editedGuide === 'new' && run.ruby)
-      guides.push({ start: offset, end: offset + run.text.length, xml: run.ruby.xml })
+      guides.push({ start: offset, end: offset + run.text.length, xml: run.ruby.xml, ins: run.ins })
     offset += run.text.length
   }
   if (runs.map((r) => r.text).join('') !== (first ? text.trimStart() : text))
@@ -319,9 +345,12 @@ function insertNoteGuides(para: string, runs: NoteRun[], first: boolean): string
     while (current < guides.length && guides[current].start < pos) {
       const g = guides[current]
       if (g.start > left) pieces.push(plain(value.slice(left - start, g.start - start)))
-      if (g.start >= start) {
-        pieces.push(g.xml.replace('<w:rubyBase><w:r>', (tag) => tag + props))
-      }
+      const ruby = g.start >= start ? g.xml.replace('<w:rubyBase><w:r>', (tag) => tag + props) : ''
+      if (g.ins) {
+        const wrap = (s: string) => open + props + s + '</w:r>'
+        const old = plain(value.slice(Math.max(0, g.start - start), g.end - start))
+        pieces.push(replaceGuideXml(wrap(old), ruby ? wrap(ruby) : '', attrs, g.ins))
+      } else if (ruby) pieces.push(ruby)
       covered += Math.max(0, Math.min(g.end, pos) - Math.max(g.start, start))
       left = g.end
       if (g.end > pos) break
@@ -332,7 +361,16 @@ function insertNoteGuides(para: string, runs: NoteRun[], first: boolean): string
     // even when the chosen text fills one of those children exactly.
     if (pieces[0]?.startsWith('<w:ruby>') && para.slice(runStart, at).trim()) pieces.unshift('')
     if (pieces.at(-1)?.startsWith('<w:ruby>') && !para.startsWith('</w:r>', cursor)) pieces.push('')
-    return pieces.join('</w:r>' + open + props)
+    let result = ''
+    let inRun = true
+    for (const [i, piece] of pieces.entries()) {
+      const revision = /^<w:(?:ins|del)\b/.test(piece)
+      if (inRun && (revision || i)) result += '</w:r>'
+      if (!revision && (!inRun || i)) result += open + props
+      result += piece
+      inRun = !revision
+    }
+    return inRun ? result : result + open + props
   })
   if (
     covered !== guides.reduce((n, g) => n + g.end - g.start, 0) ||
@@ -344,8 +382,10 @@ function insertNoteGuides(para: string, runs: NoteRun[], first: boolean): string
 
 /** one rich display run → run XML (size/font/bold…; save-side of NoteRun) */
 function noteRunXml(run: NoteRun): string {
-  if (run.ruby?.eqXml) return run.ruby.eqXml
-  if (run.ruby) return '<w:r>' + run.ruby.xml + '</w:r>'
+  if (run.ruby) {
+    const xml = run.ruby.eqXml ?? '<w:r>' + run.ruby.xml + '</w:r>'
+    return run.del && !run.del.move ? deletedGuideXml(xml) : xml
+  }
   const props: string[] = []
   const fonts: string[] = []
   if (run.fontAscii) {
@@ -541,7 +581,7 @@ export function buildNotesXml(
       // a field's instruction is no text of the note: the edit stands whatever was typed
       if (n.linkFieldEdits) orig = { ...orig, xml: applyLinkFieldEdits(orig.xml, n.linkFieldEdits) }
       if (n.richParas?.some((para) => para.some((run) => run.editedGuide))) {
-        const xml = patchNoteGuides(orig.xml, n.richParas)
+        const xml = patchNoteGuides(orig.xml, n.richParas, revAttrs)
         orig = { xml, text: noteEntryPlainText(xml) }
       }
       if (orig.text === n.text) return orig.xml

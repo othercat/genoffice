@@ -32,6 +32,7 @@ import { charScaleEm } from '../line-metrics'
 import { wordKernsFace } from '../text-layout/font-rules'
 import type { Run, TextboxDisplay } from '@genoffice/docx-engine'
 import type { StoryLocation } from './story-revisions'
+import { bodyGuideChange, type GuideChange } from './guide-revisions'
 import {
   gridColTwips,
   tblPrRestoreAttrs,
@@ -41,6 +42,7 @@ import {
 import { columnWidthsPx, pctOf, reflowColumns } from '../ai/table-ops'
 
 export interface RevisionRange {
+  guide?: GuideChange
   from: number
   to: number
   kind:
@@ -517,6 +519,7 @@ export function collectRevisions(doc: PmNode): RevisionRange[] {
     if (del) marks.push(['del', del])
     if (ins) marks.push(['ins', ins])
     const overlapped = marks.length === 2
+    const guide = del ? bodyGuideChange(doc, pos, node) : undefined
     for (const [textKind, src] of marks) {
       if (isSuppressed(pos, textKind)) continue
       const moveId = src.attrs.move ? String(src.attrs.move) : undefined
@@ -533,10 +536,18 @@ export function collectRevisions(doc: PmNode): RevisionRange[] {
             !!r.overlapped === overlapped &&
             r.moveId === moveId,
         )
-      if (prev) {
+      if (prev && !prev.guide && !guide) {
         prev.to = pos + node.nodeSize
       } else {
+        const inserted = out.at(-1)
+        const pair =
+          guide &&
+          inserted?.kind === 'ins' &&
+          inserted.to === pos &&
+          inserted.from === pos - doc.resolve(pos).nodeBefore!.nodeSize
+        if (pair) inserted.guide = guide
         out.push({
+          ...(pair ? { guide } : {}),
           from: pos,
           to: pos + node.nodeSize,
           kind,
@@ -619,9 +630,9 @@ export function revisionCount(ranges: Array<Pick<RevisionRange, 'moveId'>>): num
   return n + moves.size
 }
 
-/** the given ranges plus the other side of every move among them (accept / reject act on the pair) */
-function withMovePairs(doc: PmNode, ranges: RevisionRange[]): RevisionRange[] {
-  if (!ranges.some((r) => r.kind === 'moveFrom' || r.kind === 'moveTo')) return ranges
+/** Resolve both sides of moves and guide replacements, even from the pane's single-record action. */
+function withRevisionPairs(doc: PmNode, ranges: RevisionRange[]): RevisionRange[] {
+  if (!ranges.some((r) => r.guide || r.kind === 'moveFrom' || r.kind === 'moveTo')) return ranges
   const live = collectRevisions(doc)
   const same = (a: RevisionRange, b: RevisionRange) =>
     a.kind === b.kind && a.from === b.from && a.to === b.to
@@ -630,10 +641,14 @@ function withMovePairs(doc: PmNode, ranges: RevisionRange[]): RevisionRange[] {
     const id = r.moveId ?? live.find((l) => same(l, r))?.moveId
     if (id) ids.add(id)
   }
-  if (ids.size === 0) return ranges
+  const guides = new Set(ranges.flatMap((r) => (r.guide ? [r.guide.key] : [])))
   const out = [...ranges]
   for (const l of live)
-    if (l.moveId && ids.has(l.moveId) && !out.some((o) => same(o, l))) out.push(l)
+    if (
+      ((l.moveId && ids.has(l.moveId)) || (l.guide && guides.has(l.guide.key))) &&
+      !out.some((o) => same(o, l))
+    )
+      out.push(l)
   return out
 }
 
@@ -651,7 +666,7 @@ export function applyRevisions(
   const bottomRowCells: RevisionRange[] = []
   const shiftedTables: Array<{ pos: number; step: number }> = []
   // reverse order keeps earlier positions valid while later ranges mutate
-  for (const r of withMovePairs(state.doc, ranges).sort((a, b) => b.from - a.from)) {
+  for (const r of withRevisionPairs(state.doc, ranges).sort((a, b) => b.from - a.from)) {
     if (r.kind === 'protectedDel' || r.kind === 'protectedIns') {
       // a passthrough block's records have no editable model: the decision is
       // stored as a resolution step the save replays on the block's original

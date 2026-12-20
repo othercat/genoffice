@@ -37,6 +37,7 @@ import {
   ruleBookmarkName,
 } from './parse-props'
 import {
+  deletedGuideXml,
   patchCellParagraphPropertiesXml,
   resolvePropChangeXml,
   type CellParagraphPropertiesPatch,
@@ -4497,8 +4498,10 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       : run.math.omml
   }
   // atomic phonetic guide: the <w:ruby> fragment re-wrapped in a run
-  if (run.ruby?.eqXml) return run.ruby.eqXml
-  if (run.ruby) return `<w:r>${rubyWithBaseFormat(run, insideLink)}</w:r>`
+  if (run.ruby) {
+    const xml = run.ruby.eqXml ?? `<w:r>${rubyWithBaseFormat(run, insideLink)}</w:r>`
+    return run.del && !run.del.move ? deletedGuideXml(xml) : xml
+  }
   // enclosed or combined characters: the EQ field's own runs
   if (run.eqLayout) return eqLayoutFieldXml(run, insideLink)
   // atomic cell picture: the exact <w:drawing> fragment re-wrapped in a run

@@ -839,6 +839,14 @@ export function readTrackedChangeRecords(xml: string): TrackedChangeRecord[] {
   return out
 }
 
+/** A complete guide (native ruby or a legacy EQ field) inside a deleted run range. */
+export function deletedGuideXml(xml: string): string {
+  return xml.replace(
+    /<(\/?)w:(t|instrText)(?=[\s>/])/g,
+    (_, slash, tag) => `<${slash}w:${tag === 't' ? 'delText' : 'delInstrText'}`,
+  )
+}
+
 /**
  * The bytes of a block that was deleted whole, as live text: `w:delText` and
  * `w:delInstrText` become `w:t` and `w:instrText`. A deletion recorded inside

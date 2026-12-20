@@ -8,6 +8,7 @@ import {
   type RevisionRange,
 } from '../editor/revisions'
 import type { StoryKind, StoryRevision } from '../editor/story-revisions'
+import { withGuidePairs, type GuideChange } from '../editor/guide-revisions'
 import { redactTextBetween } from './redact-view'
 
 export type RevisionType = 'insertion' | 'deletion' | 'formatting' | 'move'
@@ -20,6 +21,7 @@ export const REVISION_TYPES: readonly RevisionType[] = [
 ]
 
 export interface RevisionEntry {
+  guide?: GuideChange
   /** positional id (r1 = first pending change in document order); renumbered after every edit */
   id: string
   type: RevisionType
@@ -166,9 +168,11 @@ export function listRevisionEntries(doc: PmNode, stories: StoryRevision[] = []):
       // withheld span, and this text is sent to the model as-is. A passthrough
       // block has no text content — its preview stands in.
       text:
-        r.preview !== undefined
+        r.guide?.base ??
+        (r.preview !== undefined
           ? r.preview
-          : redactTextBetween(doc.toJSON(), r.from, r.to, ' ').replace(/\s+/g, ' ').trim(),
+          : redactTextBetween(doc.toJSON(), r.from, r.to, ' ').replace(/\s+/g, ' ').trim()),
+      ...(r.guide ? { guide: r.guide } : {}),
       ...(change ? { change } : {}),
       ...(r.recordId ? { recordId: r.recordId } : {}),
       ...(r.preview !== undefined ? { preview: r.preview } : {}),
@@ -185,6 +189,7 @@ export function listRevisionEntries(doc: PmNode, stories: StoryRevision[] = []):
     // header / footer parts sit in no body block: -1 never matches a blockIndex / blockRange pick
     blockIndex: r.from >= 0 ? blockIndexOfPos(doc, r.from) : -1,
     text: r.story.text,
+    ...(r.guide ? { guide: r.guide } : {}),
     from: r.from,
     to: r.to,
     location: r.story.kind,
@@ -296,7 +301,7 @@ export function selectRevisions(
       error: `no tracked change matches ${asked || 'the selector'}; ${describePending(all)}`,
     }
   }
-  return { entries }
+  return { entries: withGuidePairs(all, entries) }
 }
 
 export interface StoryRevisionAccess {

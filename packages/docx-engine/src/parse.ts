@@ -5094,7 +5094,15 @@ function extractRuns(
       pendingRefIds = []
     }
     if (rev?.ins) run.ins = rev.ins
-    if (rev?.del) run.del = rev.del
+    if (rev?.del) {
+      run.del = rev.del
+      // Keep a live fragment on the atom. Rejecting the deletion only strips
+      // its mark; the writer restores deleted tags if the mark is still there.
+      if (run.ruby) {
+        run.ruby.xml = liveTextOfDeletedBlock(run.ruby.xml)
+        if (run.ruby.eqXml) run.ruby.eqXml = liveTextOfDeletedBlock(run.ruby.eqXml)
+      }
+    }
     runs.push(run)
   }
   const pushZoteroCachedRuns = (part: ZoteroFieldPart, rev?: RevCtx) => {

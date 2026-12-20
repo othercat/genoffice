@@ -197,9 +197,14 @@ export function buildReviewEntries(
   return ranges.map((rev, index) => ({
     rev,
     index,
-    excerpt: rev.story
-      ? rev.story.text.slice(0, EXCERPT_CHARS)
-      : (rev.preview ?? revisionExcerpt(doc, rev)),
+    excerpt: rev.guide
+      ? [rev.guide.base, rev.kind === 'ins' ? rev.guide.after : rev.guide.before]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, EXCERPT_CHARS)
+      : rev.story
+        ? rev.story.text.slice(0, EXCERPT_CHARS)
+        : (rev.preview ?? revisionExcerpt(doc, rev)),
     inkIndex: authorInkIndex(authors, rev.author),
   }))
 }

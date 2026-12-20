@@ -550,8 +550,101 @@ describe('mcp server', () => {
       expect(rejected.isError, rejected.text).toBe(true)
       expect(rejected.text).toContain('op 1')
     }
-    expect((await call('docs_apply', { file, ops: [first], track: true })).isError).toBe(true)
     expect(readFileSync(file).equals(before)).toBe(true)
+  })
+
+  it('tracks guide replacements in the body, footnotes and endnotes through both decisions', async () => {
+    const file = join(dir, 'tracked-guides.docx')
+    const text = '山川月'
+    const targets = [{ blockIndex: 0 }, { kind: 'footnote', id: '1' }, { kind: 'endnote', id: '1' }]
+    const author = 'Guide & Review'
+    const apply = async (source: string, out: string, ops: object[], track = false) => {
+      const result = await call('docs_apply', { file: source, out, ops, track, author })
+      expect(result.isError, result.text).toBe(false)
+    }
+    const read = async (source: string, readings: string[]) => {
+      const result = await call('docs_read', {
+        file: source,
+        full: true,
+        notes: true,
+        revisions: true,
+      })
+      expect(result.isError, result.text).toBe(false)
+      const detail = result.json().detail
+      expect(detail.notes).toMatchObject([
+        { kind: 'footnote', id: '1', blockIndex: 0 },
+        { kind: 'endnote', id: '1', blockIndex: 0 },
+      ])
+      for (const part of [detail.items[0], ...detail.notes]) {
+        expect(part.text).toBe(text)
+        expect(part.phoneticGuides.map((g: { reading: string }) => g.reading)).toEqual(readings)
+      }
+      return detail
+    }
+    const seed = join(dir, 'seed-guides.docx')
+    const created = await call('create_docx', { out: seed, markdown: text })
+    expect(created.isError, created.text).toBe(false)
+    await apply(seed, file, [
+      { op: 'insert_footnote', blockIndex: 0, text },
+      { op: 'insert_endnote', blockIndex: 0, text },
+      ...targets.flatMap((target) => [
+        { ...target, op: 'add_phonetic_guide', base: '川', reading: 'chuan', sizePt: 7.5 },
+        { ...target, op: 'add_phonetic_guide', base: '月', reading: 'yuè' },
+      ]),
+    ])
+    const pending = join(dir, 'pending-guides.docx')
+    await apply(
+      file,
+      pending,
+      targets.flatMap((target) => [
+        { ...target, op: 'add_phonetic_guide', base: '山', reading: 'shān' },
+        { ...target, op: 'set_phonetic_guide', guideIndex: 1, reading: 'chuān <&>', sizePt: 9 },
+        { ...target, op: 'delete_phonetic_guide', guideIndex: 2 },
+      ]),
+      true,
+    )
+    const revised = ['shān', 'chuān <&>']
+    const original = ['chuan', 'yuè']
+    const before = await read(file, original)
+    const marked = await read(pending, revised)
+    expect(marked.revisions).toHaveLength(18)
+    expect(marked.revisions.every((r: { author: string }) => r.author === author)).toBe(true)
+    expect(marked.revisionsElsewhere.count).toBe(12)
+    const changes = marked.revisions.filter(
+      (r: { kind: string; text: string }) => r.kind === 'del' && r.text === '川',
+    )
+    expect(changes.map((r: { location?: string }) => r.location)).toEqual([
+      undefined,
+      'footnote',
+      'endnote',
+    ])
+    for (const r of changes)
+      expect(r.guide).toMatchObject({ base: '川', before: 'chuan', after: 'chuān <&>' })
+    const one = join(dir, 'review-one.docx')
+    await apply(pending, one, [{ op: 'reject_changes', ids: [changes[1].id] }])
+    const part = (await call('docs_read', { file: one, notes: true, revisions: true })).json()
+      .detail
+    expect(part.revisions).toHaveLength(16)
+    expect(part.notes[0].phoneticGuides[1].reading).toBe('chuan')
+    expect(part.notes[1].phoneticGuides[1].reading).toBe('chuān <&>')
+    expect(part.items[0].phoneticGuides[1].reading).toBe('chuān <&>')
+    const mixed = join(dir, 'mixed.docx')
+    await apply(pending, mixed, [
+      { op: 'reject_changes', ids: changes.map((r: { id: string }) => r.id) },
+      { op: 'accept_changes', all: true },
+    ])
+    expect((await read(mixed, ['shān', 'chuan'])).revisions).toEqual([])
+    for (const accept of [true, false]) {
+      const out = join(dir, accept ? 'accepted.docx' : 'rejected.docx')
+      await apply(pending, out, [{ op: accept ? 'accept_changes' : 'reject_changes', all: true }])
+      const done = await read(out, accept ? revised : original)
+      expect(done.revisions).toEqual([])
+      expect(done.revisionsElsewhere).toBeUndefined()
+      expect(done.items).toEqual(accept ? marked.items : before.items)
+      expect(done.notes).toEqual(accept ? marked.notes : before.notes)
+      for (const part of [done.items[0], ...done.notes])
+        expect(part.phoneticGuides[accept ? 1 : 0].sizePt).toBe(accept ? 9 : 7.5)
+    }
   })
 
   it('keeps a tracked-change author whose name starts with dashes', async () => {

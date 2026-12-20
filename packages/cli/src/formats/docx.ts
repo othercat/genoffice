@@ -63,7 +63,7 @@ import {
 import { CliError, EXIT } from '../result'
 import { readImageSource } from './image-source'
 import { imageSize } from './image-size'
-import { applyGuide, GUIDE_SCHEMAS, isGuideOp, plainLeafText } from './docx-phonetic'
+import { applyGuide, GUIDE_SCHEMAS, guideBlockText, isGuideOp } from './docx-phonetic'
 import { applySectionEdits, pageSetupAccess } from './docx-sections'
 import { COMMENTS_PART, findReplaceInStories, storyEditClash, storyScopes } from './docx-story-text'
 
@@ -87,6 +87,7 @@ async function docsModules() {
     comments,
     hfText,
     revisions,
+    stories,
     pageSetup,
     revisionOps,
     floating,
@@ -105,6 +106,7 @@ async function docsModules() {
     import('../../../../apps/docs/src/renderer/editor/comments'),
     import('../../../../apps/docs/src/renderer/editor/hf-text'),
     import('../../../../apps/docs/src/renderer/editor/revisions'),
+    import('../../../../apps/docs/src/renderer/editor/story-revisions'),
     import('../../../../apps/docs/src/renderer/ai/page-setup'),
     import('../../../../apps/docs/src/renderer/ai/revision-ops'),
     import('../../../../apps/docs/src/renderer/ai/floating-ops'),
@@ -124,6 +126,7 @@ async function docsModules() {
     comments,
     hfText,
     revisions,
+    stories,
     pageSetup,
     revisionOps,
     floating,
@@ -458,11 +461,19 @@ function setContentControl(
   }
 }
 
-/**
- * accept_changes / reject_changes: the body goes through the editor; the parts it
- * never loads are rewritten as XML. Positional selectors (ids, blockIndex,
- * blockRange) address the body only.
- */
+/** Note guide replacements have two reviewable ids just like body guides.
+ * Keep their note kind and part-local record ids separate, even if the two
+ * parts happen to use the same ids. */
+function noteGuideRevisions(doc: OpenDocument) {
+  const root = doc.editor.state.doc
+  return [
+    ...doc.mods.stories.collectNoteRevisions(root, 'footnote', doc.side.footnotes),
+    ...doc.mods.stories.collectNoteRevisions(root, 'endnote', doc.side.endnotes),
+  ].filter((r) => r.guide && r.story.record.id)
+}
+
+/** The editor handles the body. For other parts replay the selection in XML,
+ * including the paired half of a guide when selecting by id or type. */
 async function applyRevisionOp(
   doc: OpenDocument,
   op: Record<string, unknown>,
@@ -472,8 +483,21 @@ async function applyRevisionOp(
   const ops = doc.mods.revisionOps
   const sel = ops.validateSelector(input)
   if ('error' in sel) return { error: sel.error }
-  const bodyOnly = !!sel.ids || sel.blockIndex !== undefined || !!sel.blockRange
-  const body = ops.applyRevisionSelection(doc.editor, sel, mode)
+  const bodyOnly = sel.blockIndex !== undefined || !!sel.blockRange
+  const noteIds = new Map<string, string[]>()
+  const body = ops.applyRevisionSelection(doc.editor, sel, mode, {
+    list: () => (bodyOnly ? [] : noteGuideRevisions(doc)),
+    apply: (targets) => {
+      for (const { story } of targets) {
+        const path = 'word/' + story.kind + 's.xml'
+        if (!story.record.id) continue
+        const ids = noteIds.get(path) ?? []
+        ids.push(story.record.id)
+        noteIds.set(path, ids)
+      }
+      return targets.length
+    },
+  })
   let elsewhere = 0
   if (!bodyOnly) {
     const filter: RevisionXmlFilter = {
@@ -482,9 +506,12 @@ async function applyRevisionOp(
       ...(sel.before !== undefined ? { before: sel.before } : {}),
     }
     for (const [path, xml] of await revisionParts(doc)) {
-      const r = applyTrackedChangesXml(xml, mode, filter)
+      const ids = noteIds.get(path)
+      if (sel.ids && !ids) continue
+      const paired = ids ? applyTrackedChangesXml(xml, mode, { ids }) : { xml, applied: 0 }
+      const r = sel.ids ? paired : applyTrackedChangesXml(paired.xml, mode, filter)
       if (r.xml === xml) continue
-      elsewhere += r.applied
+      if (!sel.ids) elsewhere += r.applied
       doc.side.revisionParts!.set(path, r.xml)
       doc.side.revisionPartsDirty.add(path)
     }
@@ -513,7 +540,7 @@ async function applyRevisionOp(
   if (left.length) still.push(`Still ${ops.describePending(left)}`)
   if (leftElsewhere)
     still.push(
-      `${left.length ? 'and' : 'Still'} ${leftElsewhere} in headers, footers and notes${bodyOnly ? ' (ids address the body; all: true or author / type / before reach them)' : ''}`,
+      `${left.length ? 'and' : 'Still'} ${leftElsewhere} in headers, footers and notes${bodyOnly || sel.ids ? ' (ids address the body and listed note guides; all: true or author / type / before reach them)' : ''}`,
     )
   return {
     output: `${verb} ${parts.join(' and ')}. ${still.length ? `${still.join(' ')}.` : 'No tracked changes remain.'}`,
@@ -638,7 +665,7 @@ export function describeDocument(
 
     const phoneticGuides: PhoneticGuide[] = []
     node.descendants((child) => {
-      if (child.type.name === 'docRuby') {
+      if (child.type.name === 'docRuby' && !child.marks.some((m) => m.type.name === 'del')) {
         phoneticGuides.push(
           describeGuide(
             doc,
@@ -650,10 +677,7 @@ export function describeDocument(
       }
     })
     // textContent skips leaves without a leafText; read the soft breaks back in
-    const { text, truncated } = clipText(
-      node.textBetween(0, node.content.size, '', plainLeafText),
-      maxChars,
-    )
+    const { text, truncated } = clipText(guideBlockText(node), maxChars)
     out.push({
       index: i,
       ...(phoneticGuides.length ? { phoneticGuides } : {}),
@@ -969,11 +993,6 @@ export async function applyDocOps(
   const mode = opts.mode ?? 'atomic'
   const results: DocOpResult[] = []
   const failures: OpFailure[] = []
-  const comments = commentsAccess(doc)
-  const hf = headerFooterAccess(doc)
-  const pageSetup = pageSetupAccess(doc)
-  const extras = docExtras(doc)
-  const notes = notesAccess(doc)
   const executeTool = (index: number, name: string, input: Record<string, unknown>) =>
     doc.mods.tools.executeTool(
       doc.editor,
@@ -982,15 +1001,33 @@ export async function applyDocOps(
       opts.trackAuthor ? { author: opts.trackAuthor } : undefined,
       undefined,
       null,
-      comments,
-      hf,
+      commentsAccess(doc),
+      headerFooterAccess(doc),
       undefined,
-      pageSetup,
-      extras,
-      notes,
+      pageSetupAccess(doc),
+      docExtras(doc),
+      notesAccess(doc),
     )
   for (const [index, op] of ops.entries()) {
     const name = typeof op.op === 'string' ? op.op : ''
+    // A note edit changes rich runs, whereas review resolves the serialized
+    // records. Cross that boundary in memory, so a later op sees fresh ids and
+    // never overwrites a decision with the pre-review copy of the note.
+    const review = name === 'accept_changes' || name === 'reject_changes'
+    const noteEdit =
+      (isGuideOp(name) && op.kind !== undefined) ||
+      ['insert_footnote', 'insert_endnote', 'edit_note', 'delete_note'].includes(name)
+    if (
+      (review && doc.side.notesDirty) ||
+      ((review || noteEdit) &&
+        ['word/footnotes.xml', 'word/endnotes.xml'].some((path) =>
+          doc.side.revisionPartsDirty.has(path),
+        ))
+    ) {
+      const current = await openDocument(await saveDocument(doc))
+      closeDocument(doc)
+      Object.assign(doc, current)
+    }
     // a rejected op left the document as it was: the executor applies each call whole or not at all
     const rejected = (output: string): boolean => {
       const failure = classifyOpError(index, name, output)
@@ -1051,9 +1088,7 @@ export async function applyDocOps(
       if (r.error) failed = rejected(r.error)
       else results.push({ index, op: name, output: r.output! })
     } else if (isGuideOp(name)) {
-      const error = opts.trackAuthor
-        ? 'Phonetic guide changes cannot be tracked'
-        : applyGuide(doc, notes, name, op)
+      const error = applyGuide(doc, notesAccess(doc), name, op, opts.trackAuthor)
       if (error) failed = rejected(error)
       else {
         const verb =
@@ -1406,7 +1441,7 @@ export function listNotes(doc: OpenDocument): NoteSummary[] {
       const blockIndex = a?.blockIndex ?? xmlBlock
       const phoneticGuides = n.richParas?.flatMap((para) =>
         para.flatMap((run) =>
-          run.ruby ? [describeGuide(doc, run.text, run.ruby.rt, run.ruby.xml)] : [],
+          run.ruby && !run.del ? [describeGuide(doc, run.text, run.ruby.rt, run.ruby.xml)] : [],
         ),
       )
       return {
@@ -2010,6 +2045,9 @@ export function listComments(doc: OpenDocument): CommentSummary[] {
 }
 
 export interface RevisionSummary {
+  guide?: import('../../../../apps/docs/src/renderer/editor/guide-revisions').GuideChange
+  location?: string
+  noteId?: string
   /** positional: r1 = first pending change in document order; renumbered after every edit */
   id: string
   type: 'insertion' | 'deletion' | 'formatting' | 'move'
@@ -2025,8 +2063,11 @@ export interface RevisionSummary {
 /** Pending tracked changes in document order, ids as accept_changes / reject_changes take them. */
 export function listRevisions(doc: OpenDocument): RevisionSummary[] {
   return doc.mods.revisionOps
-    .listRevisionEntries(doc.editor.state.doc)
-    .map(({ from: _from, to: _to, ...rest }) => rest)
+    .listRevisionEntries(doc.editor.state.doc, noteGuideRevisions(doc))
+    .map(({ from: _from, to: _to, story, ...rest }) => ({
+      ...rest,
+      ...(story ? { noteId: story.story.noteId } : {}),
+    }))
 }
 
 const CONTENT_OPS = [
@@ -2087,7 +2128,7 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
   reply_comment: 'ids from `genoffice docs read --comments`; replies attach to the thread root',
   resolve_comment: 'ids from `genoffice docs read --comments`',
   accept_changes:
-    'selector: all: true, ids from `genoffice docs read --revisions` (positional, re-read after every edit), or author / type / blockIndex / blockRange / before; insertions become plain text, deleted text goes, moved text stays at its destination; all / author / type / before also cover headers, footers, footnotes and endnotes',
+    'Use all: true, ids from docs_read with revisions (re-read after edits), or author / type / blockIndex / blockRange / before. Either id of a paired guide edit resolves both records. Block selectors cover the body. All / author / type / before also cover headers, footers and notes.',
   reject_changes:
     'same selector as accept_changes; inserted text goes, deleted text comes back, formatting reverts',
   insert_footnote:
@@ -2100,7 +2141,7 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
   delete_comment:
     'removes the comment and its anchor; a thread root with replies needs withReplies: true, a reply id removes just that reply',
   add_phonetic_guide:
-    'Annotate existing plain text with a reading. Give blockIndex or note kind and id (docs_read with notes). Match base exactly, up to 30 characters in one paragraph. For repeats specify occurrence from 1, counting existing bases too. Optional style as in set_phonetic_guide. Cannot track guide edits.',
+    'Annotate plain text in blockIndex or note kind and id. Match base exactly (up to 30 characters, one paragraph). For repeats use occurrence from 1, including existing bases. Optional style as in set_phonetic_guide. All guide ops support track and author.',
   set_phonetic_guide:
     'Change reading or style without changing the base. Give blockIndex or note kind and id, and the live zero-based guideIndex (default 0) in docs_read phoneticGuides. Omitted fields stay unchanged. sizePt 1–100 and offsetPt 0–100 in half-point steps.',
   delete_phonetic_guide:

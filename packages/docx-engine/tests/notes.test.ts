@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import {
+  applyTrackedChangesXml,
   generateCaptionXml,
   generateIndexFieldXml,
   generateRubyXml,
@@ -117,6 +118,78 @@ describe('Zotero fields inside notes', () => {
 })
 
 describe('footnotes / endnotes', () => {
+  it('wraps only complete guide runs, restoring split EQ codes, styled text and bookmarks on rejection', () => {
+    const eq =
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText> EQ \\* jc0 \\* "Font:宋体" \\* hps12 </w:instrText></w:r>' +
+      '<w:r><w:instrText>\\o \\ad(\\s \\up 13(city),城)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const mark = '<w:bookmarkStart w:name="Keep" w:id="8"/>'
+    const other = '<w:ins w:id="7001" w:author="Other"><w:r><w:t>前</w:t></w:r></w:ins>'
+    const original = FOOTNOTES_XML.replace(
+      '<w:r><w:t>这是脚注正文</w:t></w:r>',
+      other +
+        mark +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t>河</w:t></w:r>' +
+        '<w:r><w:rPr><w:i/></w:rPr><w:t>岸</w:t></w:r>' +
+        eq +
+        '<w:r><w:rPr><w:b/></w:rPr>' +
+        generateRubyXml('山', 'hill') +
+        '</w:r><w:bookmarkEnd w:id="8"/>',
+    )
+    const read = (xml: string) => parseNotesXml(xml, 'footnote', standaloneNoteParagraphReader())[0]
+    const note = read(original)
+    const [first] = note.richParas![0]
+    const ins = { author: 'Reviewer', date: '2026-01-01T00:00:00Z' }
+    note.richParas = [
+      [
+        first,
+        {
+          text: '河岸',
+          ruby: { xml: generateRubyXml('河岸', 'bank'), rt: 'bank' },
+          editedGuide: 'new',
+          ins,
+        },
+        { text: '河岸', del: ins },
+        {
+          text: '城',
+          ruby: { xml: generateRubyXml('城', 'town'), rt: 'town' },
+          editedGuide: 'eq',
+          ins,
+        },
+        { text: '城', del: ins },
+        { text: '山', editedGuide: 'ruby', ins },
+        { text: '山', del: ins },
+      ],
+    ]
+    const pending = buildNotesXml('footnote', [note], original)
+    expect(pending).toContain('<w:delInstrText> EQ ')
+    expect(pending).toContain('<w:delText xml:space="preserve">hill</w:delText>')
+    expect(pending).not.toMatch(/<w:r>(?:<w:rPr>[^<]*<\/w:rPr>)?<w:(?:del|ins)\b/)
+    const ids = [...pending.matchAll(/<w:(?:ins|del) w:id="(\d+)"/g)].map((m) => m[1])
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const mode of ['accept', 'reject'] as const) {
+      const resolved = applyTrackedChangesXml(pending, mode, { author: 'Reviewer' })
+      expect(resolved.remaining).toBe(1)
+      expect(resolved.xml).toContain(other + mark)
+      expect(resolved.xml).toContain('<w:bookmarkEnd w:id="8"/>')
+      const done = read(resolved.xml)
+      expect(done.text).toBe('前河岸城山')
+      const runs = done.richParas![0]
+      expect(runs.filter((r) => r.ruby).map((r) => r.ruby!.rt)).toEqual(
+        mode === 'accept' ? ['bank', 'town'] : ['city', 'hill'],
+      )
+      if (mode === 'reject') {
+        expect(resolved.xml).toContain(eq)
+        expect(runs.slice(1, 3)).toMatchObject([
+          { text: '河', bold: true },
+          { text: '岸', italic: true },
+        ])
+      }
+    }
+  })
+
   it('inserts guides inside a styled multi-text run without moving native slots or bookmarks', () => {
     const first = generateRubyXml('山', 'shān').replace(
       '<w:rubyBase><w:r>',

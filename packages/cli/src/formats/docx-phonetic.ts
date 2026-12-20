@@ -1,5 +1,7 @@
 import { RUBY_ALIGNS, type NoteInfo, type NoteRun, type RubyAlign } from '@genoffice/docx-engine'
 import type { AiNotesAccess } from '../../../../apps/docs/src/renderer/ai/note-ops'
+import type { Node as PmNode } from '@tiptap/pm/model'
+import { bodyGuideChange } from '../../../../apps/docs/src/renderer/editor/guide-revisions'
 import type { RubyEdit } from '../../../../apps/docs/src/renderer/editor/phonetic-guide'
 import type { JsonSchema } from '../op-catalog'
 import type { OpenDocument } from './docx'
@@ -49,6 +51,17 @@ export function plainLeafText(leaf: {
   return pageBreak || colBreak || wrapBreak || mathBreak ? '' : '\n'
 }
 
+/** A guide edit is a replacement of the same base. Count that base once,
+ * while leaving ordinary tracked text and its existing offsets alone. */
+export function guideBlockText(block: PmNode): string {
+  const parts: string[] = []
+  block.descendants((node, pos) => {
+    if (node.isLeaf && !bodyGuideChange(block, pos, node))
+      parts.push(node.text ?? plainLeafText(node))
+  })
+  return parts.join('')
+}
+
 const index = (n: unknown): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 const points = (n: unknown, min: number): n is number =>
@@ -78,6 +91,7 @@ function addToNote(
   base: string,
   occurrence: unknown,
   edit: RubyEdit,
+  author?: string,
 ): NoteInfo | string {
   const start = findBase(note.text, base, occurrence)
   if (typeof start === 'string') return start
@@ -88,6 +102,10 @@ function addToNote(
     const next: NoteRun[] = []
     let added = false
     for (const run of runs) {
+      if (run.del) {
+        next.push(run)
+        continue
+      }
       const from = Math.max(0, start - offset)
       const to = Math.min(run.text.length, start + base.length - offset)
       offset += run.text.length
@@ -97,25 +115,41 @@ function addToNote(
         next.push(run)
         continue
       }
-      if (run.ruby || run.del || run.ins) return 'Base overlaps an existing guide or revision'
+      if (run.ruby || run.ins) return 'Base overlaps an existing guide or revision'
       if (run.editedGuide && run.editedGuide !== 'new' && (run.text !== base || added))
         return 'Save the removed note guide before annotating a different span'
       if (from) next.push({ ...run, text: run.text.slice(0, from) })
       if (!added) {
         const xml = doc.mods.phonetic.newRubyXml(base, run.sizeHalfPoints, edit)
-        next.push({
-          ...run,
-          text: base,
-          ruby: { rt: edit.rt, xml },
-          editedGuide: run.editedGuide ?? 'new',
-        })
+        const before = { ...run, text: base }
+        next.push(
+          ...doc.mods.phonetic.noteGuideReplacement(
+            before,
+            {
+              ...run,
+              text: base,
+              ruby: { rt: edit.rt, xml },
+              editedGuide: run.editedGuide ?? 'new',
+            },
+            author,
+          ),
+        )
         added = true
       }
       if (to < run.text.length) next.push({ ...run, text: run.text.slice(to) })
     }
     if (added) {
       richParas[i] = next
-      if (richParas.map((p) => p.map((r) => r.text).join('')).join('\n') !== note.text)
+      if (
+        richParas
+          .map((p) =>
+            p
+              .filter((r) => !r.del)
+              .map((r) => r.text)
+              .join(''),
+          )
+          .join('\n') !== note.text
+      )
         return 'Base must be within one plain note paragraph'
       return { ...note, richParas }
     }
@@ -129,6 +163,7 @@ export function applyGuide(
   notes: AiNotesAccess,
   name: GuideOp,
   op: Record<string, unknown>,
+  author?: string,
 ): string | null {
   const { blockIndex, kind, id, base, occurrence, reading, align, font, sizePt, offsetPt } = op
   const add = name === 'add_phonetic_guide'
@@ -172,13 +207,14 @@ export function applyGuide(
     if (!note) return 'No such note'
     let next: NoteInfo | string
     if (add) {
-      next = addToNote(doc, note, needle, occurrence, edit(''))
+      next = addToNote(doc, note, needle, occurrence, edit(''), author)
     } else {
-      const run = note.richParas?.flat().filter((r) => r.ruby)[guideIndex]
+      const run = note.richParas?.flat().filter((r) => r.ruby && !r.del)[guideIndex]
       if (!run?.ruby) return 'No such guide in note'
+      if (run.ins) return 'Accept or reject the existing revision on this guide first'
       const change = edit(run.ruby.rt)
       if (!remove && !change.rt.trim()) return 'Specify a nonblank reading'
-      next = api.applyNoteRuby(note, run, change)
+      next = api.applyNoteRuby(note, run, change, author)
     }
     if (typeof next === 'string') return next
     if (next === note || !notes.replace(kind, id, next)) return 'Could not update note guide'
@@ -190,13 +226,13 @@ export function applyGuide(
   const block = root.child(blockIndex)
   const at = root.resolve(0).posAtIndex(blockIndex) + 1
   if (add) {
-    const text = block.textBetween(0, block.content.size, '', plainLeafText)
+    const text = guideBlockText(block)
     const start = findBase(text, needle, occurrence)
     if (typeof start === 'string') return start
     let offset = 0
     let from: number | undefined
     block.descendants((node, pos) => {
-      if (!node.isLeaf) return
+      if (!node.isLeaf || bodyGuideChange(block, pos, node)) return
       const next = offset + (node.text ?? plainLeafText(node)).length
       // An atom, reference, field or change of marks must never be swallowed by a guide.
       if (
@@ -216,17 +252,27 @@ export function applyGuide(
   } else {
     const positions: number[] = []
     block.descendants((node, pos) => {
-      if (node.type.name === 'docRuby') positions.push(at + pos)
+      if (node.type.name === 'docRuby' && !node.marks.some((m) => m.type.name === 'del'))
+        positions.push(at + pos)
     })
     const pos = positions[guideIndex]
     if (pos === undefined) return 'No such guide in block'
+    if (root.nodeAt(pos)?.marks.some((m) => m.type.name === 'ins'))
+      return 'Accept or reject the existing revision on this guide first'
     doc.editor.commands.setNodeSelection(pos)
   }
   const target = api.rubyTargetOf(doc.editor.state)
   if (!target || (add && target.base !== base)) return 'Could not select the guide target'
   const change = edit(target.rt)
   if (!remove && !change.rt.trim()) return 'Specify a nonblank reading'
-  if (!api.applyRuby(doc.editor, target, change, 'zh-CN')) return 'Could not update guide'
+  const tracker = doc.editor.storage.trackChanges
+  const previous = { enabled: tracker.enabled, author: tracker.author }
+  if (author) Object.assign(tracker, { enabled: true, author })
+  try {
+    if (!api.applyRuby(doc.editor, target, change, 'zh-CN')) return 'Could not update guide'
+  } finally {
+    Object.assign(tracker, previous)
+  }
   doc.mods.tools.markDocSeen(doc.editor)
   return null
 }

@@ -309,7 +309,7 @@ export function inlineEqFieldResults(xml: string, rubyOnly = false): string {
 /** Replace only recognized outer fields. An undefined result keeps the whole field verbatim. */
 export function replaceEqFields(
   xml: string,
-  replace: (instr: string, rPr: string) => string | undefined,
+  replace: (instr: string, rPr: string, original: string) => string | undefined,
 ): string {
   if (!xml.includes('<w:instrText')) return xml
   let out = ''
@@ -335,7 +335,7 @@ export function replaceEqFields(
         ),
       )
       const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(span)?.[0] ?? ''
-      const result = replace(instr, rPr)
+      const result = replace(instr, rPr, span)
       if (result !== undefined) {
         out += xml.slice(cursor, spanStart) + result
         cursor = spanEnd

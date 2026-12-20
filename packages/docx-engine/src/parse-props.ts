@@ -1112,7 +1112,7 @@ export function rubyPartText(rubyNode: XNode, part: 'w:rubyBase' | 'w:rt'): stri
   for (const r of childrenOf(partNode)) {
     if (nameOf(r) !== 'w:r') continue
     for (const c of childrenOf(r)) {
-      if (nameOf(c) === 'w:t') text += decodeNumericCharRefs(textOf(c))
+      if (nameOf(c) === 'w:t' || nameOf(c) === 'w:delText') text += decodeNumericCharRefs(textOf(c))
     }
   }
   return text

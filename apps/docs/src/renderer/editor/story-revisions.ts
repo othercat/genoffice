@@ -23,6 +23,7 @@ import type { HfView } from '../doc-state'
 import { editKey, ownHf, type HfKind, type HfSectionState } from '../hf-sections'
 import type { StringKey } from '../i18n/locale'
 import type { RevisionRange } from './revisions'
+import { noteGuideChange } from './guide-revisions'
 
 export type StoryKind = 'footnote' | 'endnote' | 'header' | 'footer' | 'textbox'
 
@@ -205,16 +206,52 @@ export function collectNoteRevisions(
     if (!note.richParas) continue
     const at = refs.get(note.id) ?? doc.content.size
     note.richParas.forEach((runs, pi) => {
-      out.push(
-        ...runRevisions(runs, {
-          kind,
-          partKey: note.id,
-          para: pi,
-          from: at,
-          to: at,
-          noteId: note.id,
-        }),
+      const changes = runRevisions(runs, {
+        kind,
+        partKey: note.id,
+        para: pi,
+        from: at,
+        to: at,
+        noteId: note.id,
+      })
+      const deletions = new Map(
+        changes.filter((r) => r.kind === 'del').map((r) => [r.story.runs[0], r]),
       )
+      for (const change of changes) {
+        if (change.kind !== 'ins') continue
+        const [start, end] = change.story.runs
+        if (!deletions.has(end)) continue
+        const base = runs
+          .slice(start, end)
+          .map((r) => r.text)
+          .join('')
+        // A base may span several styled runs. The note writer leaves each
+        // source run in place, so gather adjacent deletions up to the base.
+        const parts: StoryRevision[] = []
+        let before = ''
+        let cursor = end
+        while (before.length < base.length) {
+          const deleted = deletions.get(cursor)
+          if (!deleted || deleted.author !== change.author || deleted.date !== change.date) break
+          parts.push(deleted)
+          before += runs
+            .slice(...deleted.story.runs)
+            .map((r) => r.text)
+            .join('')
+          cursor = deleted.story.runs[1]
+        }
+        if (!parts.length) continue
+        const guide = noteGuideChange(
+          change.story.id,
+          { ...runs[start], text: base },
+          { ...runs[end], text: before },
+        )
+        if (guide) {
+          change.guide = guide
+          for (const d of parts) d.guide = guide
+        }
+      }
+      out.push(...changes)
     })
   }
   // notes list in body-reference order, like the footnote area
@@ -483,7 +520,20 @@ export function resolveNotes(
       ...note,
       richParas,
       text: noteText(richParas),
-      revisionsResolved: [...(note.revisionsResolved ?? []), ...resolutionOf(mine, mode, all)],
+      // Unsaved guide pairs have no wrapper in the original part. Resolving
+      // their runs suffices; matching by author/date could hit a different edit.
+      revisionsResolved: [
+        ...(note.revisionsResolved ?? []),
+        ...resolutionOf(
+          mine.filter(
+            (t) =>
+              t.record.id ||
+              !note.richParas?.[t.para]?.some((run) => run.editedGuide && run.ins === t.record),
+          ),
+          mode,
+          all,
+        ),
+      ],
     }
   })
 }

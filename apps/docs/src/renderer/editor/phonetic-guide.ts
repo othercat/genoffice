@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
+import { revisionDateNow } from './revisions'
 import { cssAnnotationFontFamily } from '../text-layout/font-rules/css-chains'
 import {
   generateRubyXml,
@@ -122,8 +123,29 @@ export function noteRubyTarget(run: NoteRun): RubyTarget | null {
   }
 }
 
-export function applyNoteRuby(note: NoteInfo, target: NoteRun, edit: RubyEdit): NoteInfo {
-  if (!note.richParas || !target.ruby || !note.richParas.some((p) => p.includes(target)))
+/** Like the editor's inline recorder, put the proposed run before the struck original. */
+export function noteGuideReplacement(before: NoteRun, after: NoteRun, author?: string): NoteRun[] {
+  if (!author) return [after]
+  const revision = { author, date: revisionDateNow() }
+  return [
+    { ...after, ins: revision },
+    { ...before, del: revision },
+  ]
+}
+
+export function applyNoteRuby(
+  note: NoteInfo,
+  target: NoteRun,
+  edit: RubyEdit,
+  author?: string,
+): NoteInfo {
+  if (
+    !note.richParas ||
+    !target.ruby ||
+    target.ins ||
+    target.del ||
+    !note.richParas.some((p) => p.includes(target))
+  )
     return note
   const base = edit.base?.trim() ? edit.base : target.text
   const rt = edit.rt.trim()
@@ -135,11 +157,19 @@ export function applyNoteRuby(note: NoteInfo, target: NoteRun, edit: RubyEdit): 
     editedGuide: target.editedGuide ?? (target.ruby.eqXml ? 'eq' : 'ruby'),
     ruby: rt ? { rt, xml } : undefined,
   }
-  const richParas = note.richParas.map((p) => p.map((r) => (r === target ? updated : r)))
+  const replacement = noteGuideReplacement(target, updated, author)
+  const richParas = note.richParas.map((p) => p.flatMap((r) => (r === target ? replacement : [r])))
   const text =
     base === target.text
       ? note.text
-      : richParas.map((p) => p.map((r) => r.text).join('')).join('\n')
+      : richParas
+          .map((p) =>
+            p
+              .filter((r) => !r.del)
+              .map((r) => r.text)
+              .join(''),
+          )
+          .join('\n')
   return { ...note, text, richParas }
 }
 
