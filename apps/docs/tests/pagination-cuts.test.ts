@@ -12,6 +12,7 @@ import {
   pageLeadsOf,
   pagePaperEdges,
   topPushAt,
+  viewportPageAtY,
   type GapLedgerEntry,
 } from '../src/renderer/pagination-cuts'
 import type { BlockBox, PageSlice, SectionGeom } from '../src/renderer/pagination-types'
@@ -431,6 +432,20 @@ describe('gap ledger on the cuts', () => {
       prevBottom: 96 + 400 + 96,
     })
     expect(edges[1]).toMatchObject({ gapBottom: 96 + 1200 + 420, top: 1200 + 420 })
+  })
+
+  it('keeps a tall footnote area and footer on the previous sheet in the status bar', () => {
+    const cuts = cutsOf()
+    applyGapLedger(cuts, [entry(1, { heightPx: 420, marginBottomPx: 296 }), entry(2)])
+    const current = (y: number) => viewportPageAtY(cuts, 96, y)
+    // The first body ends at 496. The next sheet starts after the 28px gutter.
+    expect(current(496)).toBe(1)
+    expect(current(690)).toBe(1)
+    expect(current(791.5)).toBe(1)
+    expect(current(792)).toBe(2)
+    expect(current(820)).toBe(2)
+    expect(current(1411.5)).toBe(2)
+    expect(current(1412)).toBe(3)
   })
 
   it('learned widget tops move the paper edges and the flow displacement off the slice boundary', () => {

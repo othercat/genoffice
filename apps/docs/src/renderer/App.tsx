@@ -319,6 +319,7 @@ import {
   pageAtCanvasY,
   pagePaperEdges,
   pageReaderShadow,
+  viewportPageAtY,
   type FlowCarry,
   LEAD_ROW_TOL_PX,
   outerTableRows,
@@ -6106,35 +6107,33 @@ export function App() {
         // vacated stacked space: add that back to land in the gapless coordinates
         let pullUpAbove = 0
         let insideGap = false
+        let inPreviousMargin = false
         for (const gap of pm.querySelectorAll<HTMLElement>(
           `${PAGE_TURN_SEL}, .page-repeat-header`,
         )) {
           if (gap.classList.contains('page-repeat-header') && insideFloatTable(gap)) continue
           const r = gap.getBoundingClientRect()
-          if (r.top < midScreen) {
+          if (r.top <= midScreen) {
             gapAbove += Math.min(r.height, midScreen - r.top)
             pullUpAbove += Math.max(0, -parseFloat(gap.style.marginTop) || 0)
-            if (midScreen < r.bottom && isPageTurn(gap)) insideGap = true
+            if (midScreen < r.bottom && isPageTurn(gap)) {
+              insideGap = true
+              const bottomMargin = parseFloat(gap.style.getPropertyValue('--gap-mb')) || 0
+              inPreviousMargin = midScreen < r.top + bottomMargin * factor
+            }
           }
         }
         // a midpoint inside a gap band lands on the band's top, i.e. the page
         // boundary itself: nudge it onto the page below (sub-pixel ties)
         const y = (midScreen - origin - gapAbove) / factor + pullUpAbove
-        return pageAt(slices, insideGap ? y + 1 : y)
-      }
-      // the page whose gap box starts at or above the midpoint (inside a gap band
-      // the page below it is current, where the DOM sum lands too)
-      const fromCuts = () => {
-        let page = 1
-        for (const e of pagePaperEdges(pageCuts, mTopPx)) {
-          if (pmRect.top + e.gapTop * factor > midScreen) break
-          page = e.page + 1
-        }
-        return page
+        const page = pageAt(slices, insideGap ? y + 1 : y)
+        return inPreviousMargin ? Math.max(1, page - 1) : page
       }
       // without gap widgets (web / read mode) the pages follow the flow Y alone
       const shadowPage = pageReaderShadow.enabled ? fromDom() : null
-      const page = pageCuts.some((c) => c.gap) ? fromCuts() : fromDom()
+      const page = pageCuts.some((c) => c.gap)
+        ? viewportPageAtY(pageCuts, mTopPx, (midScreen - pmRect.top) / factor)
+        : fromDom()
       if (shadowPage !== null && shadowPage !== page)
         pageReaderShadow.report('locate', shadowPage, page)
       // visible-page numbering so the status bar and F9 NUMPAGES agree with the gap widgets

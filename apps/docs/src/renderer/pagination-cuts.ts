@@ -250,6 +250,17 @@ export function pagePaperEdges(cuts: readonly PageCut[], firstMarginTop: number)
   return out
 }
 
+/** One-based page for the status bar. A gap widget starts after the body text
+ *  and includes the preceding sheet's blank space, footnotes and footer. */
+export function viewportPageAtY(cuts: readonly PageCut[], firstMarginTop: number, y: number): number {
+  let page = 1
+  for (const edge of pagePaperEdges(cuts, firstMarginTop)) {
+    if (y < edge.prevBottom) break
+    page = edge.page + 1
+  }
+  return page
+}
+
 /**
  * Index of the page drawn at a canvas Y (px at zoom 1 from the canvas top). Null between two
  * sheets, and where a page turn has no gap of its own to tell the pages on either side apart.
