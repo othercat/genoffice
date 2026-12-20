@@ -466,6 +466,94 @@ describe('mcp server', () => {
     expect(after.json().detail.items[0].text).toContain('GENOFFICE')
   })
 
+  it('round-trips phonetic guides on body text and both kinds of note with the same id', async () => {
+    const file = join(dir, 'guides.docx')
+    const text = '行人出行'
+    const created = await call('create_docx', { out: file, markdown: text })
+    expect(created.isError, created.text).toBe(false)
+    const apply = async (ops: object[]) => {
+      const result = await call('docs_apply', { file, ops })
+      expect(result.isError, result.text).toBe(false)
+    }
+    const read = async () => {
+      const { items, notes } = (await call('docs_read', { file, full: true, notes: true })).json()
+        .detail
+      expect(notes).toMatchObject([
+        { kind: 'footnote', id: '1', blockIndex: 0, text },
+        { kind: 'endnote', id: '1', blockIndex: 0, text: 'note\n' + text },
+      ])
+      expect(items[0].text).toBe(text)
+      return [items[0], ...notes].map((b) => b.phoneticGuides ?? [])
+    }
+    const targets = [{ blockIndex: 0 }, { kind: 'footnote', id: '1' }, { kind: 'endnote', id: '1' }]
+    const add = {
+      op: 'add_phonetic_guide',
+      base: '行',
+      occurrence: 2,
+      reading: 'xing',
+      sizePt: 7.5,
+    }
+    await apply([
+      { op: 'insert_footnote', blockIndex: 0, text },
+      { op: 'insert_endnote', blockIndex: 0, text: 'note\n' + text },
+      ...targets.map((target) => ({ ...target, ...add })),
+    ])
+    for (const guides of await read())
+      expect(guides).toMatchObject([{ base: '行', reading: 'xing', sizePt: 7.5 }])
+    await apply(
+      targets.flatMap((target, i) => [
+        { ...target, ...add, occurrence: 1, reading: 'first' },
+        {
+          ...target,
+          op: 'set_phonetic_guide',
+          guideIndex: 1,
+          reading: 'xíng <&> ' + i,
+          offsetPt: 2,
+        },
+      ]),
+    )
+    for (const [i, guides] of (await read()).entries()) {
+      expect(guides).toMatchObject([
+        { base: '行', reading: 'first' },
+        { base: '行', reading: 'xíng <&> ' + i, sizePt: 7.5, offsetPt: 2 },
+      ])
+    }
+    await apply(
+      targets.flatMap((target) =>
+        [0, 0].map((guideIndex) => ({
+          ...target,
+          op: 'delete_phonetic_guide',
+          guideIndex,
+        })),
+      ),
+    )
+    expect(await read()).toEqual([[], [], []])
+  })
+
+  it('rejects ambiguous or overlapping phonetic guides and invalid edits atomically', async () => {
+    const file = join(dir, 'guide-errors.docx')
+    await call('create_docx', { out: file, markdown: '山中有山' })
+    const add = { op: 'add_phonetic_guide', blockIndex: 0, base: '山', reading: 'shān' }
+    const first = { ...add, occurrence: 1 }
+    const before = readFileSync(file)
+    for (const op of [
+      add,
+      first,
+      { ...add, occurrence: 3 },
+      { ...add, base: '山中' },
+      { ...add, base: '有', reading: '  ' },
+      { op: 'set_phonetic_guide', blockIndex: 0, reading: '' },
+      { op: 'delete_phonetic_guide', blockIndex: 0, guideIndex: 1 },
+      { op: 'delete_phonetic_guide', blockIndex: 0, guideIndex: 0, kind: 'footnote', id: '1' },
+    ]) {
+      const rejected = await call('docs_apply', { file, ops: [first, op] })
+      expect(rejected.isError, rejected.text).toBe(true)
+      expect(rejected.text).toContain('op 1')
+    }
+    expect((await call('docs_apply', { file, ops: [first], track: true })).isError).toBe(true)
+    expect(readFileSync(file).equals(before)).toBe(true)
+  })
+
   it('keeps a tracked-change author whose name starts with dashes', async () => {
     const file = join(dir, 'tracked-author.docx')
     copyFileSync(DOCX, file)

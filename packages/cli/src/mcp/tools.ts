@@ -210,7 +210,7 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Structure and text of a .docx as 0-based blocks (paragraphs, headings, tables, images, charts) with a 200-character preview each; the block indexes are what docs_apply ops target. Flags add comments, tracked changes, styles, sections, fields, notes or header/footer text. Use full for whole block text, range to narrow.',
+      'Read .docx blocks with zero-based indexes, text and phoneticGuides. Use notes for footnotes and endnotes.',
     positionals: [{ key: 'file', description: 'path of the .docx' }],
     options: [
       'range',
@@ -232,10 +232,7 @@ export const TOOLS: ToolSpec[] = [
     command: 'docs',
     verb: 'apply',
     description:
-      'Edit a .docx with a batch of ops (the op reference: guide docs, or the genoffice://guide/docs resource). ' +
-      READ_THEN_APPLY +
-      'Block indexes inside one batch are live: after an insert adds two blocks, later indexes shift by two. Atomic by default: one rejected op leaves the file untouched and comes back with its index and reason; fix that op and resend the whole batch. dry_run validates without writing. ' +
-      GUI_OPEN,
+      'Edit a .docx after docs_read (genoffice://guide/docs). Atomic by default. Block and guide indexes shift after edits. For phonetic guides give blockIndex or note kind and id. occurrence starts at 1, guideIndex at 0. Open tabs require force.',
     positionals: [{ key: 'file', description: 'path of the .docx' }],
     options: [
       {
@@ -243,7 +240,7 @@ export const TOOLS: ToolSpec[] = [
         kind: OPS_JSON,
         typed: 'docs-ops',
         description:
-          'JSON array of ops, every entry with "op"; target is { "blockIndexes": [n] } or { "nodeType": "docHeading"|"docParagraph"|"docListItem"|"image"|"table", "headingLevel"? }; findReplace also takes { "scope": "headers"|"footers"|"comments" } or a list of them with "document"',
+          'Block target {blockIndexes:[n]} or {nodeType:docHeading|docParagraph|docListItem|image|table, headingLevel?}. findReplace also takes {scope:headers|footers|comments} or a list including document.',
         required: true,
       },
       'track',

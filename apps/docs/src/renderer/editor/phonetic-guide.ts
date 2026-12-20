@@ -163,6 +163,17 @@ function withReading(xml: string, reading: Partial<RubyReading>): string | null 
   })
 }
 
+/** The dialog and headless note edits use the same initial size, raise and alignment. */
+export function newRubyXml(
+  base: string,
+  size: number | undefined,
+  edit: RubyEdit,
+  lang = 'zh-CN',
+): string {
+  const xml = generateRubyXml(base, edit.rt.trim(), size, lang, edit.align)
+  return edit.reading ? (withReading(xml, edit.reading) ?? xml) : xml
+}
+
 /**
  * Puts the reading on the target, keeping the formatting of the base text. An
  * empty reading takes the guide off and leaves the base as plain text.
@@ -180,7 +191,7 @@ export function applyRuby(
   const reading = edit.rt.trim()
   const base = edit.base?.trim() ? edit.base : target.base
   if (!reading) {
-    if (!target.rt) return false
+    if (!target.rt && at?.type.name !== 'docRuby') return false
     return editor
       .chain()
       .focus()
@@ -192,19 +203,14 @@ export function applyRuby(
   }
   // a guide that is already there keeps everything the dialog did not change
   const kept = at?.type.name === 'docRuby' ? String(at.attrs.xml ?? '') : ''
-  const fresh = () => {
-    const made = generateRubyXml(
-      base,
-      reading,
-      sizeOf(marks),
-      lang,
-      edit.align ?? target.align ?? 'center',
-    )
-    return edit.reading ? (withReading(made, edit.reading) ?? made) : made
-  }
   const xml =
     (kept && editedRubyXml(kept, { ...edit, base: base === target.base ? undefined : base })) ||
-    fresh()
+    newRubyXml(
+      base,
+      sizeOf(marks),
+      { ...edit, align: edit.align ?? target.align ?? 'center' },
+      lang,
+    )
   const ruby = schema.nodes.docRuby.create({ base, rt: reading, xml }, null, marks)
   return editor
     .chain()

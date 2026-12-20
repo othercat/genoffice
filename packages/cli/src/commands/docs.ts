@@ -48,18 +48,15 @@ export const docsCommand: CommandDef = {
     },
     {
       name: 'comments',
-      description:
-        'read: list every comment (id, author, date, parent id, anchored block and text, resolved state) for reply_comment / resolve_comment / delete_comment',
+      description: 'read: comments with id, parent, author, date, block, text and resolution',
     },
     {
       name: 'revisions',
-      description:
-        'read: list pending tracked changes (ids for accept_changes / reject_changes, type, author, block index, text)',
+      description: 'read: pending changes with id, type, author, block and text',
     },
     {
       name: 'styles',
-      description:
-        'read: list the styles defined in the document (ids for applyStyle / define_style, type, parent, usage count)',
+      description: 'read: styles with id, type, parent and use count',
     },
     {
       name: 'header-footer',
@@ -67,28 +64,25 @@ export const docsCommand: CommandDef = {
     },
     {
       name: 'sections',
-      description:
-        'read: page setup per section (paper, orientation, margins, columns, block range) for set_page_setup',
+      description: 'read: section page setups and block ranges',
     },
     {
       name: 'fields',
-      description:
-        'read: list every field (SEQ, REF, DATE, PAGE, TOC …) with its block index, instruction, cached result and whether Word recomputes it on open',
+      description: 'read: fields with block, instruction, cached result and refresh flag',
     },
     {
       name: 'notes',
-      description: 'read: list footnotes and endnotes (ids for delete_note, anchored block index)',
+      description: 'read: notes with kind, id, anchor block, text and phoneticGuides',
     },
     {
       name: 'properties',
-      description:
-        'read: the document properties of the file (core, app, custom and customTypes — the vt type each custom value is stored as)',
+      description: 'read: core, app and custom properties with customTypes',
     },
     {
       name: 'ops',
       value: 'file',
       description:
-        'apply: JSON array of ops (apply_ops entries, plus insert_content / replace_blocks with an html field, insert_image / insert_picture / insert_text_box, insert_chart / edit_chart, set_header_footer, set_page_setup / insert_section_break, set_watermark, define_style, add_comment / reply_comment / resolve_comment / delete_comment, accept_changes / reject_changes, insert_footnote / insert_endnote / delete_note, wrap_content_control / unwrap_content_control, remove_parts (strip customXml / web-extension package parts for metadata scrubs)); "-" reads stdin. See `genoffice guide docs`.',
+        'apply: JSON array of ops (apply_ops entries, plus insert_content / replace_blocks with an html field, insert_image / insert_picture / insert_text_box, insert_chart / edit_chart, set_header_footer, set_page_setup / insert_section_break, set_watermark, define_style, add_comment / reply_comment / resolve_comment / delete_comment, accept_changes / reject_changes, insert_footnote / insert_endnote / edit_note / delete_note, add_phonetic_guide / set_phonetic_guide / delete_phonetic_guide, wrap_content_control / unwrap_content_control, remove_parts (strip customXml / web-extension package parts for metadata scrubs)); "-" reads stdin. See `genoffice guide docs`.',
     },
     {
       name: 'track',

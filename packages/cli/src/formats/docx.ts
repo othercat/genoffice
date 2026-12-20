@@ -21,7 +21,6 @@ import {
   readDocxPartBase64,
   readSections,
   rubyAlignOf,
-  RUBY_ALIGNS,
   type RubyAlign,
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
@@ -64,6 +63,7 @@ import {
 import { CliError, EXIT } from '../result'
 import { readImageSource } from './image-source'
 import { imageSize } from './image-size'
+import { applyGuide, GUIDE_SCHEMAS, isGuideOp, plainLeafText } from './docx-phonetic'
 import { applySectionEdits, pageSetupAccess } from './docx-sections'
 import { COMMENTS_PART, findReplaceInStories, storyEditClash, storyScopes } from './docx-story-text'
 
@@ -576,62 +576,6 @@ function describeGuide(
   return { base, reading, ...doc.mods.phonetic.rubyReadingOf(xml), align: rubyAlignOf(xml) }
 }
 
-/** Match the zero-based order returned by docs_read, including repeated base text. */
-function styleGuide(doc: OpenDocument, op: Record<string, unknown>): string | null {
-  const { blockIndex, kind, id, guideIndex = 0, align, font, sizePt, offsetPt } = op
-  const index = (n: unknown): n is number =>
-    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
-  const points = (n: unknown, min: number): n is number =>
-    typeof n === 'number' && n >= min && n <= 100 && Number.isInteger(n * 2)
-  if (!index(guideIndex)) return 'Expected a non-negative guideIndex'
-  if (align !== undefined && !RUBY_ALIGNS.includes(align as RubyAlign))
-    return 'Invalid guide alignment'
-  if (
-    font !== undefined &&
-    (typeof font !== 'string' ||
-      font.length > 128 ||
-      Array.from(font).some((c) => c.charCodeAt(0) < 32))
-  )
-    return 'Invalid font'
-  if (sizePt !== undefined && !points(sizePt, 1)) return 'sizePt must be 1–100 in half points'
-  if (offsetPt !== undefined && !points(offsetPt, 0)) return 'offsetPt must be 0–100 in half points'
-  if ([align, font, sizePt, offsetPt].every((v) => v === undefined))
-    return 'Specify a guide style to change'
-  const style = { align: align as RubyAlign | undefined, reading: { font, sizePt, offsetPt } }
-  const api = doc.mods.phonetic
-  if (kind !== undefined || id !== undefined) {
-    if (
-      blockIndex !== undefined ||
-      (kind !== 'footnote' && kind !== 'endnote') ||
-      typeof id !== 'string'
-    )
-      return 'Specify blockIndex or a note kind and id'
-    const notes = notesAccess(doc)
-    const note = notes.list(kind).find((n) => n.id === id)
-    const run = note?.richParas?.flat().filter((r) => r.ruby)[guideIndex]
-    if (!note || !run?.ruby) return 'No such guide in note'
-    const next = api.applyNoteRuby(note, run, { ...style, rt: run.ruby.rt })
-    if (next === note || !notes.replace(kind, id, next)) return 'Could not update note guide'
-    return null
-  }
-  const root = doc.editor.state.doc
-  if (!index(blockIndex) || blockIndex >= root.childCount) return 'Invalid blockIndex'
-  let at = 0
-  for (let i = 0; i < blockIndex; i++) at += root.child(i).nodeSize
-  const positions: number[] = []
-  root.child(blockIndex).descendants((node, pos) => {
-    if (node.type.name === 'docRuby') positions.push(at + 1 + pos)
-  })
-  const pos = positions[guideIndex]
-  if (pos === undefined) return 'No such guide in block'
-  doc.editor.commands.setNodeSelection(pos)
-  const target = api.rubyTargetOf(doc.editor.state)
-  if (!target || !api.applyRuby(doc.editor, target, { ...style, rt: target.rt }, 'zh-CN'))
-    return 'Could not update guide'
-  doc.mods.tools.markDocSeen(doc.editor)
-  return null
-}
-
 export interface BlockSummary {
   phoneticGuides?: PhoneticGuide[]
   index: number
@@ -679,18 +623,6 @@ export interface ContentControlSummary {
 }
 
 export const PREVIEW_CHARS = 200
-
-/**
- * Text a non-text leaf contributes to a block's plain text. A soft line break
- * (Shift+Enter, <w:br/>) reads as "\n" so the two lines never run together;
- * page/column/wrap breaks and every other leaf keep contributing nothing.
- */
-function plainLeafText(leaf: { type: { name: string }; attrs: Record<string, unknown> }): string {
-  if (leaf.type.name === 'docRuby') return String(leaf.attrs.base ?? '')
-  if (leaf.type.name !== 'hardBreak') return ''
-  const { pageBreak, colBreak, wrapBreak, mathBreak } = leaf.attrs ?? {}
-  return pageBreak || colBreak || wrapBreak || mathBreak ? '' : '\n'
-}
 
 /** Block list an agent targets ops at: index, node type, heading level, text (clipped to `maxChars`). */
 export function describeDocument(
@@ -1118,12 +1050,20 @@ export async function applyDocOps(
       const r = setContentControl(doc, op, name)
       if (r.error) failed = rejected(r.error)
       else results.push({ index, op: name, output: r.output! })
-    } else if (name === 'set_phonetic_guide') {
+    } else if (isGuideOp(name)) {
       const error = opts.trackAuthor
-        ? 'Phonetic guide formatting cannot be tracked'
-        : styleGuide(doc, op)
+        ? 'Phonetic guide changes cannot be tracked'
+        : applyGuide(doc, notes, name, op)
       if (error) failed = rejected(error)
-      else results.push({ index, op: name, output: 'Updated phonetic guide' })
+      else {
+        const verb =
+          name === 'add_phonetic_guide'
+            ? 'Added'
+            : name === 'delete_phonetic_guide'
+              ? 'Deleted'
+              : 'Updated'
+        results.push({ index, op: name, output: verb + ' phonetic guide' })
+      }
     } else if (name === 'set_header_footer' && op.section !== undefined) {
       const r = setSectionHeaderFooter(doc, op)
       if (r.error) failed = rejected(r.error)
@@ -1405,7 +1345,7 @@ function notesAccess(doc: OpenDocument): AiNotesAccess {
     list: listOf,
     add: (kind, text) => {
       const id = nextNoteId(listOf(kind))
-      setList(kind, [...listOf(kind), { id, text }])
+      setList(kind, [...listOf(kind), { id, text, created: true }])
       return id
     },
     remove: (kind, id) => {
@@ -2112,7 +2052,9 @@ const CONTENT_OPS = [
   'edit_note',
   'delete_note',
   'delete_comment',
+  'add_phonetic_guide',
   'set_phonetic_guide',
+  'delete_phonetic_guide',
   'set_properties',
 ] as const
 
@@ -2157,28 +2099,18 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
     'kind footnote|endnote and an id from `genoffice docs read --notes`; removes the reference mark too',
   delete_comment:
     'removes the comment and its anchor; a thread root with replies needs withReplies: true, a reply id removes just that reply',
+  add_phonetic_guide:
+    'Annotate existing plain text with a reading. Give blockIndex or note kind and id (docs_read with notes). Match base exactly, up to 30 characters in one paragraph. For repeats specify occurrence from 1, counting existing bases too. Optional style as in set_phonetic_guide. Cannot track guide edits.',
   set_phonetic_guide:
-    'Adjust an existing phoneticGuides entry returned by docs_read. Give blockIndex or note kind and id, guideIndex (zero-based, default 0), and one or more style fields. Size and offset are in half-point steps.',
+    'Change reading or style without changing the base. Give blockIndex or note kind and id, and the live zero-based guideIndex (default 0) in docs_read phoneticGuides. Omitted fields stay unchanged. sizePt 1–100 and offsetPt 0–100 in half-point steps.',
+  delete_phonetic_guide:
+    'Remove only the guide, keeping its base text. Give blockIndex or note kind and id and the live zero-based guideIndex in docs_read phoneticGuides. Later guides shift down after deletion.',
   set_properties:
     'the document properties of the file: core (title, subject, creator, keywords, description, lastModifiedBy, revision, created, modified, category, contentStatus, identifier, language, version), app (template, totalTime, pages, words, characters, application, docSecurity, lines, paragraphs, scaleCrop, company, linksUpToDate, charactersWithSpaces, sharedDoc, hyperlinksChanged, hyperlinkBase, appVersion, manager) and custom (by name); a string sets a value, a number or boolean gives a typed custom value (i4/bool; an existing i4/i8/r8/bool/filetime/date property keeps its vt type when the value fits), null removes the property, clear: "all" empties all three parts; `genoffice docs read --properties` lists the current ones with their customTypes',
 }
 
 const AFTER_BLOCK_INDEX =
   'insert after this block index; -1 = start of document; omitted = end of document'
-
-const GUIDE_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    blockIndex: { type: 'integer' },
-    kind: { type: 'string', enum: ['footnote', 'endnote'] },
-    id: { type: 'string' },
-    guideIndex: { type: 'integer' },
-    font: { type: 'string' },
-    sizePt: { type: 'number' },
-    offsetPt: { type: 'number' },
-    align: { type: 'string', enum: [...RUBY_ALIGNS] },
-  },
-}
 
 const INSERT_IMAGE_SCHEMA: JsonSchema = {
   type: 'object',
@@ -2287,12 +2219,12 @@ export async function docsCatalog(): Promise<{ catalog: OpCatalog; htmlRules: st
   const tools = new Map(mods.tools.AGENT_TOOLS.map((t) => [t.name, t]))
   const content: OpEntry[] = CONTENT_OPS.map((op) => {
     const tool = tools.get(op)
-    if (!tool && op !== 'insert_image' && op !== 'set_properties' && op !== 'set_phonetic_guide') {
+    if (!tool && op !== 'insert_image' && op !== 'set_properties' && !isGuideOp(op)) {
       throw new Error(`docs op catalog: no tool named ${op}`)
     }
     const schema =
-      op === 'set_phonetic_guide'
-        ? GUIDE_SCHEMA
+      isGuideOp(op)
+        ? GUIDE_SCHEMAS[op]
         : op === 'insert_image'
           ? INSERT_IMAGE_SCHEMA
           : op === 'set_properties'
@@ -2335,7 +2267,7 @@ export async function docsCatalog(): Promise<{ catalog: OpCatalog; htmlRules: st
     {
       name: 'content',
       summary:
-        'new content, pictures, text boxes, charts, header/footer, page setup, watermark, styles, comments, tracked changes, footnotes',
+        'new content, pictures, text boxes, charts, header/footer, page setup, watermark, styles, comments, tracked changes, notes, phonetic guides',
       ops: [...CONTENT_OPS],
     },
     {

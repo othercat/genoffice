@@ -114,6 +114,11 @@ describe('phonetic guide (w:ruby)', () => {
     expect(out).toMatch(
       /<w:rubyBase><w:r><w:rPr>.*<w:b\/>.*<w:color w:val="FF0000"\/>.*<\/w:rPr><w:t/,
     )
+    expect((await parseDocx(bytes)).blocks[0].runs![0]).toMatchObject({
+      bold: true,
+      color: 'FF0000',
+      text: '月',
+    })
     // a guide whose base run says how it looks is written as it is
     const styled = xml.replace('<w:rubyBase><w:r>', '<w:rubyBase><w:r><w:rPr><w:i/></w:rPr>')
     const kept = await saveDocx(parsed, [

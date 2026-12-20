@@ -176,8 +176,9 @@ export function parseNoteSeparator(
 
 /** the entry's paragraph slices in order (self-closing form first: the
  *  open-to-close alternative would swallow it) */
+const NOTE_PARAGRAPH_RE = /<w:p(?:\s[^>]*)?\/>|<w:p[\s>][\s\S]*?<\/w:p>/g
 function noteParagraphsOf(entryXml: string): string[] {
-  return entryXml.match(/<w:p(?:\s[^>]*)?\/>|<w:p[\s>][\s\S]*?<\/w:p>/g) ?? []
+  return entryXml.match(NOTE_PARAGRAPH_RE) ?? []
 }
 
 /** typeless (real) note entries with their exact XML slice + plain text */
@@ -234,6 +235,7 @@ function patchNoteGuides(xml: string, paragraphs: NoteRun[][]): string {
   const native: NoteRun[] = []
   const legacy: NoteRun[] = []
   for (const run of paragraphs.flat()) {
+    if (run.editedGuide === 'new') continue
     if (!run.ruby && !run.editedGuide) continue
     const kind = run.editedGuide ?? (run.ruby?.eqXml ? 'eq' : 'ruby')
     if (kind === 'eq') legacy.push(run)
@@ -242,16 +244,102 @@ function patchNoteGuides(xml: string, paragraphs: NoteRun[][]): string {
   const content = (run: NoteRun) =>
     run.ruby?.xml ?? '<w:t xml:space="preserve">' + escapeXmlText(run.text) + '</w:t>'
   let i = 0
-  const patched = xml.replace(/<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>/g, (original) => {
-    const run = native[i++]
-    return run?.editedGuide ? content(run) : original
-  })
+  const patched = xml.replace(
+    /(<w:r(?:\s[^>]*)?>\s*)?(<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>)(\s*<\/w:r>)?/g,
+    (original, open, ruby, close) => {
+      const run = native[i++]
+      if (!run?.editedGuide) return original
+      // Unwrap the base runs verbatim when they carry their own formatting.
+      if (!run.ruby && open && close) {
+        const base = /<w:rubyBase>([\s\S]*?)<\/w:rubyBase>/.exec(ruby)?.[1]
+        if (base?.includes('<w:rPr') && notePlainText(base) === run.text) return base
+      }
+      return (open ?? '') + content(run) + (close ?? '')
+    },
+  )
   let j = 0
-  return replaceEqFields(patched, (instr, rPr) => {
+  const updated = replaceEqFields(patched, (instr, rPr) => {
     if (!eqRubyOf(instr)) return undefined
     const run = legacy[j++]
     return run?.editedGuide ? '<w:r>' + rPr + content(run) + '</w:r>' : undefined
   })
+  // New guides have no original slot. Insert them after patching the old ones
+  // so they can never shift the indexes of native or legacy guides.
+  let index = 0
+  return updated.replace(NOTE_PARAGRAPH_RE, (para) => {
+    const runs = paragraphs[index++]
+    if (!runs?.some((r) => r.editedGuide === 'new' && r.ruby)) return para
+    return insertNoteGuides(para, runs, index === 1)
+  })
+}
+
+/** Splice guides into plain w:t spans, keeping the paragraph, marks and surrounding runs intact. */
+function insertNoteGuides(para: string, runs: NoteRun[], first: boolean): string {
+  const text = notePlainText(para)
+  let offset = first ? text.length - text.trimStart().length : 0
+  const guides: { start: number; end: number; xml: string }[] = []
+  for (const run of runs) {
+    if (run.editedGuide === 'new' && run.ruby)
+      guides.push({ start: offset, end: offset + run.text.length, xml: run.ruby.xml })
+    offset += run.text.length
+  }
+  if (runs.map((r) => r.text).join('') !== (first ? text.trimStart() : text))
+    throw new Error('Save note text edits separately before adding a phonetic guide')
+
+  const plain = (s: string) => '<w:t xml:space="preserve">' + escapeXmlText(s) + '</w:t>'
+  // Existing ruby and field caches are indivisible. Count their displayed
+  // bases in the gaps between editable text nodes, never their readings.
+  const tokens =
+    /<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>|<w:fldChar\b[^>]*>|(<w:r(?:\s[^>]*)?>)(\s*<w:rPr(?:\s[^>]*)?\/>|\s*<w:rPr(?:\s[^>]*)?>[\s\S]*?<\/w:rPr>)?|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g
+  let depth = 0
+  let open = ''
+  let props = ''
+  let runStart = 0
+  let cursor = 0
+  let pos = 0
+  let current = 0
+  let covered = 0
+  const patched = para.replace(tokens, (token, run, rPr, raw, at) => {
+    if (run) {
+      open = run
+      props = rPr ?? ''
+      runStart = at + token.length
+    } else if (token.startsWith('<w:fldChar')) {
+      if (/\bw:fldCharType=["']begin["']/.test(token)) depth++
+      if (/\bw:fldCharType=["']end["']/.test(token)) depth--
+    }
+    if (depth || raw === undefined || current >= guides.length) return token
+    const value = decodeEntities(raw)
+    const start = pos + notePlainText(para.slice(cursor, at)).length
+    cursor = at + token.length
+    pos = start + value.length
+    if (guides[current].start >= pos) return token
+    const pieces: string[] = []
+    let left = start
+    while (current < guides.length && guides[current].start < pos) {
+      const g = guides[current]
+      if (g.start > left) pieces.push(plain(value.slice(left - start, g.start - start)))
+      if (g.start >= start) {
+        pieces.push(g.xml.replace('<w:rubyBase><w:r>', (tag) => tag + props))
+      }
+      covered += Math.max(0, Math.min(g.end, pos) - Math.max(g.start, start))
+      left = g.end
+      if (g.end > pos) break
+      current++
+    }
+    if (left < pos) pieces.push(plain(value.slice(left - start)))
+    // A Word run may have several w:t children. A guide needs its own run
+    // even when the chosen text fills one of those children exactly.
+    if (pieces[0]?.startsWith('<w:ruby>') && para.slice(runStart, at).trim()) pieces.unshift('')
+    if (pieces.at(-1)?.startsWith('<w:ruby>') && !para.startsWith('</w:r>', cursor)) pieces.push('')
+    return pieces.join('</w:r>' + open + props)
+  })
+  if (
+    covered !== guides.reduce((n, g) => n + g.end - g.start, 0) ||
+    notePlainText(patched) !== text
+  )
+    throw new Error('Cannot insert a phonetic guide across a field or protected note content')
+  return patched
 }
 
 /** one rich display run → run XML (size/font/bold…; save-side of NoteRun) */

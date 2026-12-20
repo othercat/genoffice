@@ -5062,11 +5062,10 @@ function extractRuns(
   let fieldDirty = false
   let fieldLock = false
   const eqField = (instr: string) => (/^\s*EQ\b/i.test(instr) ? eqFieldToOmml(instr) : null)
-  // formatting of the field result: the first cached run, else the field code's rPr
-  const resultFormat = (): Partial<Run> => {
-    let src: Run | null | undefined = fieldCachedRuns[0]
-    if (!src && fieldBeginRun) {
-      const rPr = findChild(fieldBeginRun, 'w:rPr')
+  const runFormat = (source: XNode | null, cached?: Run): Partial<Run> => {
+    let src: Run | null | undefined = cached
+    if (!src && source) {
+      const rPr = findChild(source, 'w:rPr')
       src = buildRun(
         { 'w:r': [...(rPr ? [rPr] : []), { 'w:t': [{ '#text': 'x' }] }] },
         undefined,
@@ -5080,6 +5079,8 @@ function extractRuns(
     if (!src) return {}
     return Object.fromEntries(Object.entries(src).filter(([k]) => !RESULT_FORMAT_SKIP.has(k)))
   }
+  // formatting of the field result: the first cached run, else the field code's rPr
+  const resultFormat = () => runFormat(fieldBeginRun, fieldCachedRuns[0])
   // reference-only comments (bare w:commentReference, LibreOffice style) anchor
   // on the nearest run; refs seen before any run attach to the next one
   let pendingRefIds: string[] = []
@@ -5389,8 +5390,21 @@ function extractRuns(
       const xml = rubyFragments[rubyIndex++]
       const base = rubyPartText(rubyNode, 'w:rubyBase')
       const rt = rubyPartText(rubyNode, 'w:rt')
+      // Word keeps the base formatting inside the guide. Carry it on the
+      // atom too, so deleting the reading after a reopen keeps the text styled.
+      const baseRun = findChild(findChild(rubyNode, 'w:rubyBase') ?? {}, 'w:r')
+      const format = baseRun && findChild(baseRun, 'w:rPr') ? runFormat(baseRun) : {}
       // no fragment (textbox paths): degrade to the base characters
-      if (base) pushRun(xml ? { text: base, ruby: { rt, xml } } : { text: base }, rev)
+      if (base)
+        pushRun(
+          {
+            ...format,
+            text: base,
+            ...(xml ? { ruby: { rt, xml } } : {}),
+            ...(link ? { link } : {}),
+          },
+          rev,
+        )
       return
     }
     const noteRefNode =

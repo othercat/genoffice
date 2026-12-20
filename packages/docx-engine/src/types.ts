@@ -1519,7 +1519,7 @@ export interface NoteRun {
   text: string
   ruby?: Run['ruby']
   /** Source slot to patch in the original note, even if the reading was cleared. */
-  editedGuide?: 'eq' | 'ruby'
+  editedGuide?: 'eq' | 'ruby' | 'new'
   bold?: boolean
   italic?: boolean
   underline?: boolean

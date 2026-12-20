@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   generateCaptionXml,
   generateIndexFieldXml,
+  generateRubyXml,
   setRubyReadingStyleXml,
   rubyReadingStyleOf,
   nextNoteId,
@@ -11,7 +12,7 @@ import {
   type SaveBlock,
 } from '../src/index'
 import { buildDocx } from './helpers/build-docx'
-import { parseNoteSeparator, parseNotesXml } from '../src/notes'
+import { buildNotesXml, parseNoteSeparator, parseNotesXml } from '../src/notes'
 import { standaloneNoteParagraphReader } from '../src/parse'
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
@@ -116,6 +117,51 @@ describe('Zotero fields inside notes', () => {
 })
 
 describe('footnotes / endnotes', () => {
+  it('inserts guides inside a styled multi-text run without moving native slots or bookmarks', () => {
+    const first = generateRubyXml('山', 'shān').replace(
+      '<w:rubyBase><w:r>',
+      '<w:rubyBase><w:r><w:rPr><w:i/></w:rPr>',
+    )
+    const mark = '<w:bookmarkStart w:name="Keep" w:id="8"/>'
+    const original = FOOTNOTES_XML.replace(
+      '<w:r><w:t>这是脚注正文</w:t></w:r>',
+      mark +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t>前</w:t><w:t>河岸</w:t><w:t>后</w:t></w:r>' +
+        '<w:r>' +
+        first +
+        '</w:r><w:bookmarkEnd w:id="8"/>',
+    )
+    const read = (xml: string) => parseNotesXml(xml, 'footnote', standaloneNoteParagraphReader())[0]
+    const note = read(original)
+    const mountain = note.richParas![0].find((r) => r.ruby)!
+    const added = (text: string, rt: string) => ({
+      text,
+      ruby: { xml: generateRubyXml(text, rt), rt },
+      editedGuide: 'new' as const,
+    })
+    note.richParas = [
+      [
+        { text: '前' },
+        added('河', 'hé'),
+        added('岸', 'àn'),
+        { text: '后' },
+        { ...mountain, ruby: undefined, editedGuide: 'ruby' },
+      ],
+    ]
+    const saved = buildNotesXml('footnote', [note], original)
+    expect(saved).toContain(mark)
+    expect(saved).toContain('<w:bookmarkEnd w:id="8"/>')
+    expect(saved).toContain('<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">山</w:t></w:r>')
+    const reopened = read(saved)
+    expect(reopened.text).toBe('前河岸后山')
+    const runs = reopened.richParas![0]
+    expect(runs.map((r) => r.text).join('')).toBe(reopened.text)
+    expect(runs.filter((r) => r.ruby).map((r) => [r.text, r.ruby!.rt, r.bold])).toEqual([
+      ['河', 'hé', true],
+      ['岸', 'àn', true],
+    ])
+  })
+
   it('keeps the note anchor and the readings of split legacy EQ overlays through a body edit', async () => {
     const guide = (base: string, reading: string) =>
       '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
@@ -167,7 +213,8 @@ describe('footnotes / endnotes', () => {
     check(await parseDocx(bytes))
 
     // Style changes leave the plain text identical. Preserve the untouched field.
-    const changed = doc.footnotes[0].richParas![0][0]
+    const para = doc.footnotes[0].richParas![0]
+    const changed = para[0]
     const xml = setRubyReadingStyleXml(changed.ruby!.xml, {
       sizeHalfPoints: 17,
       raiseHalfPoints: 29,
@@ -175,10 +222,16 @@ describe('footnotes / endnotes', () => {
     })!
     changed.ruby = { rt: changed.ruby!.rt, xml }
     changed.editedGuide = 'eq'
+    para[1] = {
+      text: '与',
+      editedGuide: 'new',
+      ruby: { rt: 'and', xml: generateRubyXml('与', 'and') },
+    }
     const saved = await saveDocx(doc, originalOrder(doc), { footnotes: doc.footnotes })
     const restored = (await parseDocx(saved)).footnotes[0]
     const reread = restored.richParas![0]
     expect(restored.text).toBe('城与村')
+    expect(reread[1].ruby?.rt).toBe('and')
     expect(rubyReadingStyleOf(reread[0].ruby!.xml)).toMatchObject({
       font: 'Arial',
       sizeHalfPoints: 17,
