@@ -5914,6 +5914,21 @@ body.vib .slide-list {
   padding: 1px 6px 1px 0;
 }
 
+@media (max-width: 760px) {
+  .rb-trans-timing {
+    padding-inline: 0;
+  }
+
+  .rb-trans-timing .rb-check {
+    padding-inline-end: 0;
+  }
+
+  .rb-trans-timing .gs-dd-btn {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
+
 .rb-trans-row {
   display: flex;
   align-items: center;

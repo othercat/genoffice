@@ -3,6 +3,7 @@ import type { ElementRect } from '../preview/inspector-protocol'
 export interface FloatPosition {
   left: number
   top: number
+  maxWidth: number
   /** the bar sits under the element because there is no room above it */
   below: boolean
 }
@@ -38,11 +39,12 @@ export function floatPosition(rect: ElementRect, layout: FloatLayout): FloatPosi
   const barWidth = finite(layout.barWidth, 200)
   const barHeight = finite(layout.barHeight, 40)
   const z = zoom / 100
+  const maxWidth = Math.max(0, stageWidth - 2 * EDGE)
   const maxLeft = Math.max(EDGE, stageWidth - barWidth - EDGE)
   const left = Math.min(maxLeft, Math.max(EDGE, offsetX + rx * z))
   const above = offsetY + ry * z - barHeight - GAP
-  if (above >= EDGE) return { left, top: above, below: false }
-  return { left, top: offsetY + (ry + rh) * z + GAP, below: true }
+  if (above >= EDGE) return { left, top: above, maxWidth, below: false }
+  return { left, top: offsetY + (ry + rh) * z + GAP, maxWidth, below: true }
 }
 
 /** `a: b; c: d` → declarations for a set_style op (invalid pieces dropped) */

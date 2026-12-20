@@ -7064,14 +7064,15 @@ export function refitGroupFrames(grp: GroupElement, chain: ReadonlyArray<SlideEl
       x1 = Math.max(x1, b.x + b.cx)
       y1 = Math.max(y1, b.y + b.cy)
     }
-    const next = {
-      x: Math.round(x0),
-      y: Math.round(y0),
-      cx: Math.round(x1) - Math.round(x0),
-      cy: Math.round(y1) - Math.round(y0),
-    }
-    const o = g.transform.offset
     const ch = childRect(g)
+    // An odd EMU extent rotated by a quarter turn can land on a half EMU.
+    // At a tie keep the existing edge, so a horizontal edit cannot grow the height.
+    const edge = (value: number, before: number) =>
+      Math.abs(value - before) <= 0.5 ? before : Math.round(value)
+    const x = edge(x0, ch.x)
+    const y = edge(y0, ch.y)
+    const next = { x, y, cx: edge(x1, ch.x + ch.cx) - x, cy: edge(y1, ch.y + ch.cy) - y }
+    const o = g.transform.offset
     if (next.x === ch.x && next.y === ch.y && next.cx === ch.cx && next.cy === ch.cy) return
     const sx = ch.cx ? o.cx / ch.cx : 1
     const sy = ch.cy ? o.cy / ch.cy : 1

@@ -402,6 +402,36 @@ test('Columns lays a dozen footnotes out in two and three columns: screen, print
   }
 })
 
+test('a taller superscript is included in both column reservations and printed notes', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-footnote-columns-')))
+  const docPath = join(dir, 'raised-mark.docx')
+  const body =
+    Array.from({ length: 6 }, (_, i) => noted(i + 1)).join('') +
+    `<w:p><w:pPr>${BREAK_BEFORE}</w:pPr><w:r><w:t>Last page</w:t></w:r></w:p>` +
+    SECT_PR
+  writeFileSync(docPath, await docxWithNotes(body, 6))
+  const session = await openDoc(docPath)
+  try {
+    const { app, page } = session
+    // Make the font-dependent difference deterministic before changing the column width.
+    await page.addStyleTag({
+      content: '.page-gap-note sup, .pv-footnote sup { vertical-align: 8px; }',
+    })
+    const dialog = await openDialog(app, page, 'Para 1 body')
+    await dialog.locator('select[name="note-columns"]').selectOption('2')
+    await dialog.locator('button[name="apply"]').click()
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('.page-gap-notes .note-columns')).toBeVisible()
+    for (const areas of [await onScreen(page), await printed(page)]) {
+      expect(areas.map(columnsOf)).toEqual([[names(1, 3), names(4, 6)]])
+      contained(areas[0])
+    }
+  } finally {
+    await closeAndSaveVideo(session.launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a two-column section has its notes in two columns unless it states one; This section takes its own count', async () => {
   test.setTimeout(420_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-footnote-columns-')))

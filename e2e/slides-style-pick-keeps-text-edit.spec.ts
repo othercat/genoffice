@@ -316,6 +316,14 @@ for (const layout of LAYOUTS) {
         await expect
           .poll(() => band.evaluate((el) => el.scrollWidth - el.clientWidth), { message: name })
           .toBeLessThanOrEqual(0)
+        if (name.trim() === 'Transitions') {
+          const sound = band.locator('.rb-trans-timing .gs-dd-value')
+          await band.screenshot({ path: test.info().outputPath('transitions.png') })
+          await expect(sound).toHaveText('[No Sound]')
+          expect(await sound.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+            0,
+          )
+        }
       }
       await expect(strip.first()).toHaveClass(/active/)
 
@@ -332,14 +340,14 @@ for (const layout of LAYOUTS) {
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(width)
       await expect(panel.locator('button')).toHaveText([
-        'Genspark AI',
+        'Agent',
         'AI Beautify',
         'AI Fact Check',
         'AI Image',
       ])
       await expect(panel.locator('button', { hasText: 'AI Beautify' })).toBeEnabled()
       // a pick closes the folded group, as a menu does
-      await panel.locator('button', { hasText: 'Genspark AI' }).click()
+      await panel.getByRole('button', { name: 'Agent', exact: true }).click()
       await expect(panel).toHaveCount(0)
     } finally {
       app.process().kill('SIGKILL')

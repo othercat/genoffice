@@ -1,8 +1,17 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+
+// Both the intent cards and the preview's queue pins move while the dock opens.
+async function waitForOpenDock(page: Page) {
+  const dock = page.locator('.ai-dock')
+  await expect(dock).not.toHaveClass(/collapsed/)
+  await dock.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished))
+  })
+}
 
 test.describe('html editor', () => {
   test('AI HTML quick card opens an html editor tab in preview view with a ribbon', async () => {
@@ -22,7 +31,9 @@ test.describe('html editor', () => {
       await expect(editorPage.locator('.preview-frame')).toBeVisible()
       // blank document: the AI panel offers the design / write intent cards and swaps its starters
       const copilot = editorPage.locator('.copilot')
-      if (!(await copilot.isVisible())) await editorPage.locator('.ai-rail').click()
+      await editorPage.locator('.ai-rail').click()
+      await expect(copilot).toBeVisible()
+      await waitForOpenDock(editorPage)
       const cards = copilot.getByRole('radio')
       await expect(cards).toHaveCount(2)
       await expect(cards.first()).toHaveAttribute('aria-checked', 'true')
@@ -298,6 +309,14 @@ test.describe('html editor', () => {
       // the split view halves the stage: park the style panel so it does not sit over the page
       const panelToggle = float.getByRole('button', { name: /Style panel/ })
       await expect(editorPage.locator('.hx-panel')).toHaveCount(1)
+      await expect
+        .poll(() =>
+          float.evaluate((bar) => {
+            const panel = document.querySelector('.hx-panel')!
+            return bar.getBoundingClientRect().right <= panel.getBoundingClientRect().left
+          }),
+        )
+        .toBe(true)
       await panelToggle.click()
       await expect(editorPage.locator('.hx-panel')).toHaveCount(0)
       await editorPage.screenshot({ path: screenshotPath('html-inspector-select') })
@@ -409,6 +428,7 @@ test.describe('html editor', () => {
       const queueRow = editorPage.locator('.copilot .ai-queue-row')
       await expect(queueRow).toHaveCount(1)
       await expect(queueRow).toContainText('make it shorter')
+      await waitForOpenDock(editorPage)
       await expect(frame.locator('[data-gx-inspector-pin]')).toHaveText('1')
       // the pin reopens the instruction for editing; removing it clears the queue
       await frame.locator('[data-gx-inspector-pin]').click()

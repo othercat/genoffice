@@ -67,9 +67,14 @@ test('context menu offers spelling suggestions and applies one', async () => {
   test.setTimeout(120_000)
   const launched = await launchShell({ onboardingSeen: true, videoDir: 'spell-suggestions' })
   const { app, page } = launched
+  let addedWord: string | undefined
   try {
     await page.locator('.quick-card').first().click()
     const editor = await waitForPageWithUrl(app, '://docs/')
+    // Open the panel before measuring any words: expanding it moves the page.
+    await editor.locator('.ai-rail').click()
+    const aiInput = editor.locator('.ai-composer textarea')
+    await expect(aiInput).toBeVisible()
     const docPage = editor.locator('.doc-page[contenteditable="true"]')
     await docPage.waitFor()
 
@@ -139,7 +144,6 @@ test('context menu offers spelling suggestions and applies one', async () => {
     await editor.keyboard.press('Escape')
     // positive control for the popup counter: a surface without a React menu
     // (the AI pane input) still gets the native one
-    const aiInput = editor.locator('textarea').first()
     await aiInput.click({ button: 'right' })
     await expect.poll(nativePopups, POLL).toBe(1)
     await editor.keyboard.press('Escape')
@@ -162,6 +166,7 @@ test('context menu offers spelling suggestions and applies one', async () => {
         await editor.waitForTimeout(800)
       }
     }
+    addedWord = dictWord
     await addToDict.click()
     await editor.mouse.click(blank.x, blank.y)
     await expect
@@ -199,6 +204,15 @@ test('context menu offers spelling suggestions and applies one', async () => {
     await editor.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
     await expect.poll(() => pageText(editor), POLL).toContain('jumsp')
   } finally {
-    await closeAndSaveVideo(launched)
+    try {
+      if (addedWord) {
+        await app.evaluate(
+          ({ session }, word) => session.defaultSession.removeWordFromSpellCheckerDictionary(word),
+          addedWord,
+        )
+      }
+    } finally {
+      await closeAndSaveVideo(launched)
+    }
   }
 })

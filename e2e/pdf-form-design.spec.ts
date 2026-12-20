@@ -9,7 +9,9 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
   const dir = await mkdtemp(join(tmpdir(), 'genoffice-pdf-formdesign-'))
   const pdfPath = join(dir, 'blank.pdf')
   const blank = await PDFDocument.create()
-  blank.addPage([612, 792])
+  const width = 612
+  const height = 792
+  blank.addPage([width, height])
   await writeFile(pdfPath, await blank.save({ useObjectStreams: false }))
 
   const launched = await launchShell({
@@ -26,11 +28,15 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     const layer = pdfPage.locator('.pdf-formdesign-layer')
     const box = await pdfPage.boundingBox()
     if (!box) throw new Error('page box')
+    // Default widget sizes are PDF points. Keep placements clear of existing
+    // fields at any fit-to-width zoom, measured from the top left of the page.
+    const point = (x: number, y: number) =>
+      [box.x + (x * box.width) / width, box.y + (y * box.height) / height] as const
     const textTool = page.getByRole('button', { name: 'Text field', exact: true })
 
     // Click drops a default-size text field, disarms the tool and opens the card; names are generated, never shown
     await textTool.click()
-    await page.mouse.click(box.x + 80, box.y + 120)
+    await page.mouse.click(...point(40, 50))
     await expect(layer.locator('.pdf-formdesign-field.is-text')).toHaveCount(1)
     await expect(textTool).toHaveAttribute('aria-pressed', 'false')
     const props = pdfPage.locator('.pdf-formdesign-props')
@@ -52,27 +58,27 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
       .toBe(true)
 
     // A second click on the page without a tool must not add anything
-    await page.mouse.click(box.x + 300, box.y + 500)
+    await page.mouse.click(...point(520, 75))
     await expect(layer.locator('.pdf-formdesign-field')).toHaveCount(1)
 
     // Cancel on a just-placed field removes it again
     await textTool.click()
-    await page.mouse.click(box.x + 80, box.y + 160)
+    await page.mouse.click(...point(40, 90))
     await expect(layer.locator('.pdf-formdesign-field.is-text')).toHaveCount(2)
     await props.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(layer.locator('.pdf-formdesign-field.is-text')).toHaveCount(1)
 
     // Drag draws a checkbox of the dragged size
     await page.getByRole('button', { name: 'Checkbox', exact: true }).click()
-    await page.mouse.move(box.x + 80, box.y + 200)
+    await page.mouse.move(...point(40, 155))
     await page.mouse.down()
-    await page.mouse.move(box.x + 110, box.y + 230, { steps: 5 })
+    await page.mouse.move(...point(55, 170), { steps: 5 })
     await page.mouse.up()
     await expect(layer.locator('.pdf-formdesign-field.is-checkbox')).toHaveCount(1)
     await props.getByRole('button', { name: 'Done', exact: true }).click()
 
     await page.getByRole('button', { name: 'Signature field', exact: true }).click()
-    await page.mouse.click(box.x + 80, box.y + 300)
+    await page.mouse.click(...point(40, 192))
     await expect(layer.locator('.pdf-formdesign-field.is-signature')).toHaveCount(1)
     await props.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(layer.locator('.pdf-formdesign-field.is-existing')).toHaveCount(3)
@@ -81,16 +87,16 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     // gets editable options; a date field a format
     const radioTool = page.getByRole('button', { name: 'Radio button', exact: true })
     await radioTool.click()
-    await page.mouse.click(box.x + 300, box.y + 200)
+    await page.mouse.click(...point(300, 105))
     await props.getByRole('button', { name: 'Done', exact: true }).click()
     await radioTool.click()
-    await page.mouse.click(box.x + 340, box.y + 200)
+    await page.mouse.click(...point(336, 105))
     await expect(props.getByLabel('Option value')).toHaveValue('option_2')
     await props.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(layer.locator('.pdf-formdesign-field.is-radio')).toHaveCount(2)
 
     await page.getByRole('button', { name: 'Dropdown', exact: true }).click()
-    await page.mouse.click(box.x + 300, box.y + 260)
+    await page.mouse.click(...point(300, 145))
     // Options commit when the box loses focus (cleaned: trimmed, no blanks, no duplicates)
     await props.getByLabel('Options (one per line)').fill('CN\nUS\n\nJP\nUS ')
     await props.getByLabel('Options (one per line)').blur()
@@ -99,7 +105,7 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     await props.getByRole('button', { name: 'Done', exact: true }).click()
 
     await page.getByRole('button', { name: 'Date field', exact: true }).click()
-    await page.mouse.click(box.x + 300, box.y + 320)
+    await page.mouse.click(...point(300, 186))
     await props.getByLabel('Date format').selectOption('dd/mm/yyyy')
     await props.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(layer.locator('.pdf-formdesign-field.is-existing')).toHaveCount(7)
@@ -174,9 +180,7 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     await page.mouse.move(r2!.x + r2!.width + 10, r2!.y + r2!.height + 10, { steps: 6 })
     await page.mouse.up()
     await expect(layer.locator('.pdf-formdesign-field.is-selected')).toHaveCount(2)
-    // empty page, kept above the status bar however tall the chrome above the page is
-    const statusTop = (await page.locator('.status-bar').boundingBox())!.y
-    await page.mouse.click(box.x + 500, Math.min(box.y + 700, statusTop - 20))
+    await page.mouse.click(...point(520, 75))
     await expect(layer.locator('.pdf-formdesign-field.is-selected')).toHaveCount(0)
 
     await page.screenshot({ path: join(dir, 'form-design.png') })
@@ -250,12 +254,15 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     await page.mouse.down()
     await page.mouse.move(
       textBefore.x + textBefore.width / 2,
-      textBefore.y + textBefore.height / 2 + 100,
+      textBefore.y + textBefore.height / 2 + (64 * box.height) / height,
       {
         steps: 8,
       },
     )
     await page.mouse.up()
+    // Dismiss the moved field's properties, which can cover the checkbox at some zoom levels.
+    await page.mouse.click(...point(520, 75))
+    await expect(props).toHaveCount(0)
     await layer.locator('.pdf-formdesign-field.is-existing.is-checkbox').click()
     await page.keyboard.press('Delete')
     await expect(layer.locator('.pdf-formdesign-field')).toHaveCount(6)

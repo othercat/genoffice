@@ -97,6 +97,7 @@ test('a Selection only request sends and changes only the selected paragraph', a
     const page = await waitForPageWithUrl(launched.app, '://docs/')
     const paragraphs = page.locator('.doc-page p')
     await expect(paragraphs.filter({ hasText: 'Lead engineer' })).toBeVisible({ timeout: 30_000 })
+    await page.locator('.ai-rail').click()
     const composer = page.locator('.ai-input-box textarea')
 
     // an ordinary question first

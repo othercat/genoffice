@@ -8,6 +8,7 @@ describe('floatPosition', () => {
     expect(floatPosition({ x: 100, y: 200, width: 50, height: 20 }, layout)).toEqual({
       left: 100,
       top: 162,
+      maxWidth: 992,
       below: false,
     })
   })
@@ -16,6 +17,7 @@ describe('floatPosition', () => {
     expect(floatPosition({ x: 10, y: 10, width: 50, height: 20 }, layout)).toEqual({
       left: 10,
       top: 36,
+      maxWidth: 992,
       below: true,
     })
   })
@@ -25,7 +27,16 @@ describe('floatPosition', () => {
       { x: 100, y: 200, width: 50, height: 20 },
       { ...layout, zoom: 50, offsetX: 40, offsetY: 8 },
     )
-    expect(pos).toEqual({ left: 90, top: 70, below: false })
+    expect(pos).toEqual({ left: 90, top: 70, maxWidth: 992, below: false })
+  })
+
+  it('leaves both edge gaps when the available width is smaller than the toolbar', () => {
+    const pos = floatPosition(
+      { x: 100, y: 200, width: 50, height: 20 },
+      { ...layout, stageWidth: 160 },
+    )
+    expect(pos.left).toBe(4)
+    expect(pos.maxWidth).toBe(152)
   })
 
   it('keeps the bar inside the stage', () => {

@@ -17,13 +17,17 @@ async function aiPanelState(
   return (await editor.locator('.ai-dock.collapsed').count()) > 0 ? 'collapsed' : 'expanded'
 }
 
-async function turnOffOpenInNewDocs(page: import('@playwright/test').Page): Promise<void> {
+async function toggleOpenInNewDocs(
+  page: import('@playwright/test').Page,
+  open: boolean,
+): Promise<void> {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.set-nav-item').filter({ hasText: 'General' }).click()
   // role=switch, not an implicit button
   const toggle = page.getByRole('switch', { name: 'Open the AI panel in new documents' })
-  if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await expect(toggle).toHaveAttribute('aria-checked', String(!open))
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', String(open))
   await page.locator('.set-close').click()
 }
 
@@ -33,10 +37,18 @@ test.describe('#1589 the "open the AI panel in new documents" setting', () => {
     const first = await launchShell({ onboardingSeen: true, videoDir: 'ai-panel-1589-on' })
     let userDataDir: string
     try {
-      await turnOffOpenInNewDocs(first.page)
+      // The default is off. Exercise both writes instead of accepting a missing key.
+      await toggleOpenInNewDocs(first.page, true)
+      await toggleOpenInNewDocs(first.page, false)
       // the write half: the flag has to be on disk, not only in the shell's cache
-      const saved = JSON.parse(await readFile(join(first.userDataDir, 'app-settings.json'), 'utf8'))
-      expect(saved.aiPanelOpenInNewDocs).toBe(false)
+      await expect
+        .poll(async () => {
+          const saved = JSON.parse(
+            await readFile(join(first.userDataDir, 'app-settings.json'), 'utf8'),
+          )
+          return saved.aiPanelOpenInNewDocs
+        })
+        .toBe(false)
       userDataDir = first.userDataDir
     } finally {
       await closeAndSaveVideo(first, 'ai-panel-1589-on')
@@ -55,7 +67,7 @@ test.describe('#1589 the "open the AI panel in new documents" setting', () => {
     }
   })
 
-  test('the same new document still opens with the panel when the setting is left on', async () => {
+  test('the same new document opens with the panel when the setting is turned on', async () => {
     // The other half, and the reason the fix is not `setShowAi(false)`: the
     // opening document and a *new* document have to agree. This one goes
     // through newFile too — a test that opened an existing file instead would
@@ -63,6 +75,7 @@ test.describe('#1589 the "open the AI panel in new documents" setting', () => {
     test.setTimeout(300_000)
     const launched = await launchShell({ onboardingSeen: true, videoDir: 'ai-panel-1589-on-new' })
     try {
+      await toggleOpenInNewDocs(launched.page, true)
       await expect(launched.page.locator('.quick-card').first()).toContainText('AI Docs')
       await launched.page.locator('.quick-card').first().click()
       const editor = await waitForPageWithUrl(launched.app, '://docs/')

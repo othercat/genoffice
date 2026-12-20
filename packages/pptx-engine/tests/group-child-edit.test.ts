@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest'
 import {
   groupChildSlices,
   editGroupChildTransform,
+  refitGroupFrames,
   patchGroupChildText,
   groupElements,
   openPptx,
@@ -70,6 +71,23 @@ function makeSlide(grpXml: string, children: SlideElement[]): { slide: Slide; gr
   }
   return { slide: { elements: [grp] } as unknown as Slide, grp }
 }
+
+it('keeps the untouched group edge when a quarter turn lands on half an EMU', () => {
+  const fixed = makeChild('left', '2')
+  fixed.transform.offset = { x: 1000, y: 1000, cx: 100, cy: 100 }
+  const turned = makeChild('right', '3')
+  turned.transform.rot = 90 * 60000
+  turned.transform.offset = { x: 4000, y: 3000, cx: 5000, cy: 1001 }
+  const xml = SP(3, 4000, 3000)
+    .replace('<a:xfrm>', '<a:xfrm rot="5400000">')
+    .replace('cx="100" cy="100"', 'cx="5000" cy="1001"')
+  const { grp } = makeSlide(GRP_XML(SP(2, 1000, 1000) + xml), [fixed, turned])
+
+  refitGroupFrames(grp, [])
+  expect(grp.childOffset).toEqual({ x: 1000, y: 1000, cx: 6001, cy: 5000 })
+  expect(grp.anchor.originalXml).toContain('<a:chExt cx="6001" cy="5000"/>')
+  expect(grp.transform.offset.cy).toBe(5000)
+})
 
 describe('groupChildSlices', () => {
   it('extracts children in document order with nvId', () => {

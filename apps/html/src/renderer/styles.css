@@ -3233,6 +3233,9 @@ html.genoffice-popover-open .ribbon-tabs {
   position: absolute;
   z-index: 5;
   display: flex;
+  box-sizing: border-box;
+  width: max-content;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 3px;
@@ -3395,7 +3398,8 @@ html.genoffice-popover-open .ribbon-tabs {
   top: 10px;
   right: 10px;
   z-index: 6;
-  width: 250px;
+  box-sizing: border-box;
+  width: min(276px, 50%);
   max-height: calc(100% - 20px);
   display: flex;
   flex-direction: column;

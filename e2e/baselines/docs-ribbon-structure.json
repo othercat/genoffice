@@ -1,10 +1,10 @@
 {
   "Home": [
     {
-      "group": "Genspark AI",
+      "group": "Agent",
       "controls": [
         {
-          "name": "Genspark AI",
+          "name": "Agent",
           "tag": "button"
         },
         {

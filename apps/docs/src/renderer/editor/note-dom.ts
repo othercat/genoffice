@@ -187,6 +187,16 @@ export function appendNoteRuns(
   }
 }
 
+/** Keep the hidden row on the same font, superscript and text-rendering rules as the page. */
+function styleNoteRow(row: HTMLDivElement, item: Parameters<typeof noteRowBox>[0]): void {
+  const box = noteRowBox(item)
+  row.className = ['page-gap-note', ...box.classes].join(' ')
+  for (const [k, v] of Object.entries(box.style)) {
+    if (k.startsWith('--')) row.style.setProperty(k, v)
+    else row.style[k as 'lineHeight'] = v
+  }
+}
+
 /**
  * Hidden DOM measurement of one note entry at the renderers' exact styles: the
  * char-width estimate undercounts complex scripts (a production document's Arabic notes
@@ -208,24 +218,13 @@ export function measureNoteHeightDom(
       'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none;text-align:left;text-indent:0;'
     document.body.appendChild(noteMeasureHost)
   }
-  noteMeasureHost.style.fontFamily =
-    fontFamily ?? "Calibri, 'DengXian', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+  noteMeasureHost.style.fontFamily = "Calibri, Carlito, 'Carlito GO', sans-serif"
   noteMeasureHost.style.width = `${widthPx}px`
   noteMeasureHost.style.fontSize = `${fontSizePt}pt`
   noteMeasureHost.style.lineHeight = `${lineHeightPx}px`
   const row = document.createElement('div')
-  // the same row box as the renderers (direction and wrapping decide the wrap)
-  for (const [k, v] of Object.entries(noteRowBox(entry).style)) {
-    if (k.startsWith('--')) row.style.setProperty(k, v)
-    else row.style[k as 'direction'] = v
-  }
+  styleNoteRow(row, { ...entry, lineHeightPx, fontSizePt, ...(fontFamily ? { fontFamily } : {}) })
   appendNoteRuns(row, entry, kind)
-  // the renderers' sup style (CSS classes don't reach the detached host)
-  const sup = hasInlineRefMark(entry) ? null : row.querySelector('sup')
-  if (sup) {
-    sup.style.fontSize = '0.65em'
-    sup.style[noteIsRtl(entry) ? 'marginLeft' : 'marginRight'] = '4px'
-  }
   noteMeasureHost.replaceChildren(row)
   const h = row.getBoundingClientRect().height
   noteMeasureHost.replaceChildren()
@@ -268,17 +267,11 @@ export function makeGapNotesEl(
   }
   for (const it of items) {
     const row = document.createElement('div')
-    const box = noteRowBox(it)
-    row.className = ['page-gap-note', ...box.classes].join(' ')
+    styleNoteRow(row, it)
     row.title = t('appDblclickEditFootnote')
     row.dataset.noteId = it.id
     row.dataset.noteRow = 'footnote'
     if (!cols) row.style.minHeight = `${it.height}px`
-    // per-note resolved style: the entry's line boxes must match its reservation
-    for (const [k, v] of Object.entries(box.style)) {
-      if (k.startsWith('--')) row.style.setProperty(k, v)
-      else row.style[k as 'lineHeight'] = v
-    }
     appendNoteRuns(row, it, 'footnote')
     row.addEventListener('dblclick', () => onEdit(it.id))
     host.appendChild(row)

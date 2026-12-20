@@ -404,7 +404,7 @@
       {
         "label": "AI Sidebar",
         "type": "checkbox",
-        "checked": true
+        "checked": false
       },
       {
         "label": "Dark Mode",

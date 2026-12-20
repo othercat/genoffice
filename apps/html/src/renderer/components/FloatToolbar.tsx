@@ -39,6 +39,7 @@ interface Props {
   barRef?: Ref<HTMLDivElement>
   left: number
   top: number
+  maxWidth: number
   computed: ComputedSnapshot
   /** live pokes not yet written to the source; newer than the snapshot, which round-trips through the frame */
   pending: Record<string, string | null>
@@ -303,7 +304,7 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
     <div
       ref={p.barRef}
       className="hx-float"
-      style={{ left: p.left, top: p.top }}
+      style={{ left: p.left, top: p.top, maxWidth: p.maxWidth }}
       role="toolbar"
       aria-label={t('elementToolbar')}
       onMouseDown={(e) => e.stopPropagation()}

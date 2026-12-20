@@ -171,6 +171,7 @@ test('a Selection only request on a picture region sends only that region, with 
 
     const editor = await waitForPageWithUrl(launched.app, '://pdf/')
     await expect(editor.locator('.pdf-page').first()).toBeVisible({ timeout: 30_000 })
+    await editor.locator('.ai-rail').click()
     const composer = editor.locator('.ai-input-box textarea')
     const ask = async (text: string, count: number) => {
       await composer.fill(text)

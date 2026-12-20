@@ -393,7 +393,8 @@ export default function App() {
   const measureStage = useCallback(() => {
     const stage = stageRef.current?.getBoundingClientRect()
     const host = stageRef.current?.querySelector('.preview-host')?.getBoundingClientRect()
-    const width = stage?.width ?? 0
+    const panel = stageRef.current?.querySelector('.hx-panel')?.getBoundingClientRect()
+    const width = stage && panel ? Math.max(0, panel.left - stage.left) : (stage?.width ?? 0)
     const offsetX = stage && host ? host.left - stage.left : 0
     const offsetY = stage && host ? host.top - stage.top : 0
     const prev = stageBoxRef.current
@@ -421,7 +422,7 @@ export default function App() {
     const r = el.getBoundingClientRect()
     if (r.width && (r.width !== barSize.w || r.height !== barSize.h))
       setBarSize({ w: r.width, h: r.height })
-  }, [selRect, selText.run, barSize.w, barSize.h])
+  }, [selRect, selText.run, barSize.w, barSize.h, stageTick])
 
   useEffect(() => {
     if (!notice) return
@@ -1749,8 +1750,7 @@ export default function App() {
       zoom,
       offsetX,
       offsetY,
-      // the style panel floats over the right edge of the stage
-      stageWidth: Math.max(0, width - (panelShown && hasElement ? 280 : 0)),
+      stageWidth: width,
       barWidth: barSize.w,
       barHeight: barSize.h,
     }

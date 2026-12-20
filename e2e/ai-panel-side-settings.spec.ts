@@ -1,13 +1,15 @@
 import { test, expect } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { docxWith, para } from './docs-objects-fixture'
 
 test('AI panel side persists across restart and updates an open Docs tab without losing the draft', async () => {
-  const fixture = join(__dirname, 'assets/justify-pagegap-fr.docx')
   const launched = await launchShell({ onboardingSeen: true, videoDir: 'ai-panel-side' })
+  const fixture = join(launched.userDataDir, 'panel.docx')
   const { page } = launched
   try {
+    await writeFile(fixture, await docxWith(para('Side panel test')))
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.locator('.set-nav-item').filter({ hasText: 'General' }).click()
     await page.getByRole('button', { name: 'AI sidebar position', exact: true }).click()
@@ -23,6 +25,8 @@ test('AI panel side persists across restart and updates an open Docs tab without
     await expect(editor.locator('html')).toHaveAttribute('data-ai-panel-side', 'right')
     const dock = editor.locator('.ai-dock')
     const content = editor.locator('.app-content')
+    await editor.locator('.ai-rail').click()
+    await expect(editor.locator('.ai-composer textarea')).toBeVisible()
     expect((await dock.boundingBox())!.x).toBeGreaterThan((await content.boundingBox())!.x)
     const draft = editor.locator('.ai-composer textarea')
     await draft.fill('Keep this unsent draft when switching sides')
