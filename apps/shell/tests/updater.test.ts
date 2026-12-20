@@ -601,8 +601,15 @@ describe('manual download fallback', () => {
       expect(updaterState.channel).toBe('latest')
       expect(updaterState.autoInstallOnAppQuit).toBe(false)
       vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
-      updaterState.listeners.get('update-available')!({ version: '0.14.1', files: macFiles })
+      const sha512 = 'A'.repeat(86) + '=='
+      updaterState.listeners.get('update-available')!({
+        version: '0.14.2',
+        files: [{ url: 'GenOffice-0.14.2-arm64.zip', size: 240_000_000, sha512 }],
+        genofficeDelta: { from: '0.1.0', size: 18_400_000, sha512 },
+      })
       expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+      expect(lastShownState().strings.desc).toContain('18.4 MB')
+      expect(lastShownState().strings.desc).toContain('240.0 MB')
       lastShownActions().onInstall()
       expect(quitAndInstall).not.toHaveBeenCalled()
       expect(downloadUpdate).not.toHaveBeenCalled()

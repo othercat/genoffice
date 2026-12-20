@@ -25,8 +25,15 @@ assert.equal(
   run('gh', 'api', 'repos/' + repo + '/git/ref/tags/' + tag, '--jq', '.object.sha'),
   revision,
 )
-run(process.execPath, join(__dirname, 'verify-release-mac.cjs'), dir, revision)
-const sha256 = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').slice(0, 64)
+run(
+  process.execPath,
+  join(__dirname, 'verify-release-mac.cjs'),
+  dir,
+  revision,
+  ...process.argv.slice(4, 5),
+)
+const sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trim().split('\n')
+const sha256 = sums[0].slice(0, 64)
 gh(
   'release',
   'create',
@@ -37,7 +44,7 @@ gh(
   'GenOffice ' + tag + ' for Apple silicon',
   '--notes-file',
   resolve(process.argv[3]),
-  ...['GenOffice-' + version + '-arm64.zip', 'latest-mac.yml', 'SHA256SUMS'].map((name) =>
+  ...[...sums.map((line) => line.slice(66)), 'latest-mac.yml', 'SHA256SUMS'].map((name) =>
     join(dir, name),
   ),
 )

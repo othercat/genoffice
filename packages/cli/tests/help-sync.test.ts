@@ -79,7 +79,6 @@ const README_FENCE_OPTION_OMISSIONS = new Set([
   'isolation',
   'max-rows',
   'where',
-  'stats',
   'styles',
   'sections',
   'fields',
@@ -87,9 +86,7 @@ const README_FENCE_OPTION_OMISSIONS = new Set([
   'track',
   'index',
   'fingerprint',
-  'size',
   'ref',
-  'model',
   'block',
 ])
 

@@ -3,7 +3,13 @@ import path from 'node:path'
 import { app, dialog, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { autoUpdater, CancellationToken } from 'electron-updater'
-import { downloadReleaseZip, RELEASE_PAGE, RELEASE_FEED } from './github-release'
+import {
+  deltaAsset,
+  downloadReleaseZip,
+  packInstalledApp,
+  RELEASE_PAGE,
+  RELEASE_FEED,
+} from './github-release'
 import { installResumeDownload } from './update-resume'
 import type { UpdateInfo } from 'electron-updater'
 import { createI18n, getUiLang, htmlLang } from '@genoffice/i18n'
@@ -570,16 +576,22 @@ function log(...args: unknown[]): void {
   console.log('[updater]', ...args)
 }
 
-function uiStrings(): UpdateUiStrings {
+function uiStrings(info?: UpdateInfo): UpdateUiStrings {
   const lang = getUiLang()
+  const delta = info && usesReleaseZip() && deltaAsset(info, app.getVersion())
+  const mb = (n: number) => (n / 1_000_000).toFixed(1) + ' MB'
   return {
     title: tUpd(lang, 'updTitle'),
     headline: tUpd(lang, 'updHeadline'),
-    desc: usesReleaseZip()
+    desc: delta
       ? lang === 'zh'
-        ? '从 othercat/genoffice 下载并校验 ZIP。请退出应用后手动替换旧版。'
-        : 'Download and verify the ZIP from othercat/genoffice. Quit and replace the app manually.'
-      : tUpd(lang, 'updDesc'),
+        ? `增量下载 ${mb(delta.size)}，失败时自动下载完整包（${mb(delta.fullSize)}）。校验后请退出应用并手动替换。`
+        : `Download a ${mb(delta.size)} delta or fall back to the full ${mb(delta.fullSize)} ZIP. Quit and replace the app after verification.`
+      : usesReleaseZip()
+        ? lang === 'zh'
+          ? '从 othercat/genoffice 下载并校验 ZIP。请退出应用后手动替换旧版。'
+          : 'Download and verify the ZIP from othercat/genoffice. Quit and replace the app manually.'
+        : tUpd(lang, 'updDesc'),
     download: tUpd(lang, 'updDownload'),
     later: tUpd(lang, 'updLater'),
     install: usesReleaseZip()
@@ -595,14 +607,14 @@ function uiStrings(): UpdateUiStrings {
   }
 }
 
-function initialState(version: string): UpdateUiState {
+function initialState(version: string, info?: UpdateInfo): UpdateUiState {
   return {
     phase: 'available',
     version,
     currentVersion: app.getVersion(),
     percent: 0,
     lang: htmlLang(getUiLang()),
-    strings: uiStrings(),
+    strings: uiStrings(info),
   }
 }
 
@@ -736,8 +748,7 @@ export function initAutoUpdater(
   // root password dialog standing in front of a quit the user did not relate
   // to an update is worse than the click the explicit button asks for.
   autoUpdater.autoInstallOnAppQuit = !isLinuxDeb && !releaseZip
-  // full-package policy: never attempt blockmap differential downloads
-  // (CI does not publish .blockmap files)
+  // The fork handles ZIP deltas itself. Do not also request Squirrel blockmaps.
   autoUpdater.disableDifferentialDownload = true
   installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
 
@@ -812,6 +823,16 @@ export function initAutoUpdater(
           downloadToken,
           (percent) => {
             if (gen === downloadGen && downloadInFlight) setPhase({ phase: 'downloading', percent })
+          },
+          {
+            version: app.getVersion(),
+            pack: packInstalledApp,
+            fallback: () => {
+              if (gen === downloadGen && downloadInFlight) {
+                log('Delta unavailable, downloading the complete release')
+                pushUpdateState({ strings: uiStrings() })
+              }
+            },
           },
         ).then((file) => {
           if (gen !== downloadGen) return
@@ -896,7 +917,7 @@ export function initAutoUpdater(
     // in-progress download or a terminal 'manual' fallback back to the
     // "Update Now" offer
     if (sameVersionRecheck && isUpdateWindowOpen()) return
-    showUpdateWindow(getWindow(), { ...initialState(info.version), phase, percent }, actions)
+    showUpdateWindow(getWindow(), { ...initialState(info.version, info), phase, percent }, actions)
   })
 
   autoUpdater.on('download-progress', (progress) => {

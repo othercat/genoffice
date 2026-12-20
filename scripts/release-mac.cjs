@@ -2,11 +2,19 @@
 // No signing credentials, source tree, local settings or user data are needed.
 const { execFileSync: run } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } = require('node:fs')
-const { join, resolve } = require('node:path')
+const {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  statSync,
+  unlinkSync,
+} = require('node:fs')
+const { basename, join, resolve } = require('node:path')
 const { build, Platform, Arch } = require('electron-builder')
 const { signAsync } = require('@electron/osx-sign')
 const buildPreview = require('../apps/shell/quicklook/build.cjs')
+const { makeDelta } = require('../apps/shell/src/main/release-delta.mjs')
 const { version } = require('../apps/shell/package.json')
 
 async function main() {
@@ -79,7 +87,27 @@ async function main() {
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const sha512 = createHash('sha512').update(bytes).digest('base64')
   const size = statSync(zip).size
-  writeFileSync(join(assets, 'SHA256SUMS'), sha256 + '  ' + name + '\n')
+  let checksums = sha256 + '  ' + name + '\n'
+  let delta = ''
+  if (process.argv[3]) {
+    const base = resolve(process.argv[3])
+    const from = /^GenOffice-(\d+\.\d+\.\d+)-arm64\.zip$/.exec(basename(base))?.[1]
+    if (!from || from === version) throw Error('Expected the previous stable arm64 release ZIP')
+    const deltaName = name.replace(/\.zip$/, '.from-' + from + '.delta')
+    const patch = join(assets, deltaName)
+    await makeDelta(base, zip, patch)
+    const length = statSync(patch).size
+    if (length < size * 0.8) {
+      const data = readFileSync(patch)
+      checksums += createHash('sha256').update(data).digest('hex') + '  ' + deltaName + '\n'
+      delta = `genofficeDelta:
+  from: '${from}'
+  size: ${length}
+  sha512: ${createHash('sha512').update(data).digest('base64')}
+`
+    } else unlinkSync(patch)
+  }
+  writeFileSync(join(assets, 'SHA256SUMS'), checksums)
   writeFileSync(
     join(assets, 'latest-mac.yml'),
     `version: ${version}
@@ -90,7 +118,7 @@ files:
 path: ${name}
 sha512: ${sha512}
 releaseDate: '${new Date().toISOString()}'
-`,
+${delta}`,
   )
   console.log('Verified', revision, name, sha256)
 }

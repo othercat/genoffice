@@ -24,6 +24,7 @@ genoffice slides prompt request.json --stage style|outline|page|repair   # the s
 genoffice slides audit deck.pptx [--slide 0] --json            # out_of_bounds / off_slide / text_overflow / text_overflow_width / overlap / picture_distorted: typed issues with durable ids and a setTransform `suggest` where geometry fixes it
 genoffice slides render deck.pptx --out shots/ [--scale 2]     # one PNG per slide through the app's PDF export
 genoffice render report.docx|book.xlsx|page.html|file.pdf --out shots/ [--page 3] [--scale 2]   # one PNG per page of any document, to look at what was made
+genoffice render report.docx --out shots/ --phonetic-guides --revision-view accepted  # preview markup, accepted or rejected readings without editing the file
 genoffice render deck.pptx --out shots/ --el e_12 [--pad 16]   # plus the page cropped to that element (<stem>-NN-e_12.png)
 genoffice render deck.pptx --out shots/ --grid [--cols 4] [--tile 320]   # plus <stem>-grid.png: every page on one contact sheet
 genoffice create --type whiteboard --out plan.whiteboard [--title "Launch plan"] [--ops ops.json]   # a blank board, or one built from ops (`genoffice guide whiteboard`)

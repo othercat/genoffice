@@ -33,7 +33,7 @@ jobs:
         run: |
           npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
           npm run test -w @genoffice/docs -- tests/quicklook.test.ts tests/phonetic-guide.test.ts tests/story-revisions.test.ts tests/pagination-preview-revision-spots.test.ts
-          npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts
+          npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts tests/help-sync.test.ts
   # Draft releases require push access. Keep that permission out of dependency
   # installation and regression tests. This job runs only the reviewed verifier.
   publish:
@@ -63,18 +63,27 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           id="$(gh release view "$tag" --json databaseId --jq .databaseId)"
           gh api "repos/$GITHUB_REPOSITORY/releases/$id" > "$RUNNER_TEMP/draft.json"
-          jq -e '.draft and (.prerelease | not) and (.assets | length == 3)' "$RUNNER_TEMP/draft.json"
+          jq -e '.draft and (.prerelease | not) and (.assets | length == 3 or length == 4)' "$RUNNER_TEMP/draft.json"
           echo "release=$(jq -r .id "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "assets=$(jq -c '[.assets[].id] | sort' "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
           gh release download "$tag" --dir "$RUNNER_TEMP/assets"
+          if jq -e '.assets | length == 4' "$RUNNER_TEMP/draft.json"; then
+            previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            base="GenOffice-${previous#v}-arm64.zip"
+            gh release download "$previous" --pattern "$base" --dir "$RUNNER_TEMP/base"
+            echo "base=$RUNNER_TEMP/base/$base" >> "$GITHUB_OUTPUT"
+          fi
           cd "$RUNNER_TEMP/assets"
           name="GenOffice-${tag#v}-arm64.zip"
           test "$(shasum -a 256 "$name" | cut -d' ' -f1)" = "$EXPECTED"
-          test "$(cat SHA256SUMS)" = "$EXPECTED  $name"
+          test "$(head -1 SHA256SUMS)" = "$EXPECTED  $name"
       - name: Check package, sandbox, tag and update feed
+        env:
+          BASE: ${{ steps.draft.outputs.base }}
         run: |
-          node scripts/verify-release-mac.cjs "$RUNNER_TEMP/assets" "$GITHUB_SHA"
+          node scripts/verify-release-mac.cjs "$RUNNER_TEMP/assets" "$GITHUB_SHA" "$BASE"
       - name: Publish the verified draft only if the release is still current
         env:
           GH_TOKEN: ${{ github.token }}
