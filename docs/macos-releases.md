@@ -20,6 +20,8 @@ For v0.14.1 the optional resource is the `skills/ppt-master` subtree of [hugohe3
 
 Check GenOffice MCP with a test copy, including tracked guide changes in the main story, footnotes and endnotes. The DOCX `render` tool accepts `phonetic_guides: true` and `revision_view` of `markup`, `accepted` or `rejected`. Guide details are document-wide even when rendering one page. The PNGs for the latter two modes use distinct filename suffixes. Check Finder Quick Look and the Docs page preview as well. Quick Look is a sandboxed reading view with simplified layout. Use GenOffice page preview for print layout.
 
+Finder chooses the DOCX preview provider. On macOS 27.2.1 and 27.3, Finder discovered the enabled GenOffice extension and still used the system Office generator, which omitted the readings. Verify the visible preview in Finder before claiming support on a particular system. GenOffice's page preview and MCP renderer work independently of that choice. For a portable preview, use the existing PDF export in page preview.
+
 ## Publish after approval
 
 Confirm the remote main commit, repository description, asset inventory, distribution rights and release notes. Use a new lightweight tag pointing at that commit. Only run the following commands when authorized to publish the release.
@@ -30,6 +32,6 @@ git push origin "refs/tags/v$version"
 node scripts/publish-mac.cjs "$STAGE/assets" "$STAGE/notes.md"
 ```
 
-The script creates a draft with the ZIP, SHA256SUMS and update manifest and dispatches [macOS release](../.github/workflows/release-mac.yml). The workflow checks the tag and main branch, the supplied ZIP hash, release metadata, signatures, extension and regression tests. A separate publish job checks the draft and asset IDs again before making it the latest release. No workflow signing keys are needed. If checking fails, inspect the draft and the run before retrying. For an unchanged draft, dispatch the workflow with the same SHA-256. Do not reuse a published tag.
+The script creates a draft with the ZIP, SHA256SUMS and update manifest and dispatches [macOS release](../.github/workflows/release-mac.yml). A read-only job runs the regression tests. The publishing job checks the tag and main branch, the supplied ZIP hash, release metadata, signatures and extension. It checks the draft and asset IDs again before making it the latest release. No workflow signing keys are needed. If checking fails, inspect the draft and the run before retrying. For an unchanged draft, dispatch the workflow with the same SHA-256. Do not reuse a published tag.
 
 Confirm the release via GitHub, verify the bytes from the public download URL and check for updates from the installed app. Keep local installation records and document samples out of the release.
