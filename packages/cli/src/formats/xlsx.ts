@@ -1620,7 +1620,7 @@ interface FormulaEvaluation {
 function cachedValueFor(cell: RecalcCell): FormulaCachedValue {
   if (cell.isError) return { error: cell.formatted }
   if (cell.boolean !== undefined) return cell.boolean
-  return cell.number ?? (cell.formatted === '' ? null : cell.formatted)
+  return cell.number ?? cell.formatted
 }
 
 /**

@@ -49,6 +49,7 @@ export async function readSparse(path: string, opts: Options) {
   const cells: StoredCell[] = []
   let count = 0,
     formulas = 0,
+    nonEmpty = 0,
     withoutValue = 0,
     size = 0
   let top = Infinity,
@@ -69,6 +70,7 @@ export async function readSparse(path: string, opts: Options) {
       count++
       if (cell.formula !== undefined) formulas++
       if (cell.value === null) withoutValue++
+      else if (cell.value !== '') nonEmpty++
       top = Math.min(top, row)
       left = Math.min(left, column)
       bottom = Math.max(bottom, row)
@@ -93,7 +95,7 @@ export async function readSparse(path: string, opts: Options) {
       : null
     return {
       sheet,
-      stats: { count, nonEmpty: count - withoutValue, formulas, withoutValue, usedRange },
+      stats: { count, nonEmpty, formulas, withoutValue, usedRange },
     }
   }
   return { sheet, cells, truncated: false, nextCursor: null }

@@ -75,7 +75,7 @@ genoffice sheet read book.xlsx --sheet Data --sparse --cursor "$nextCursor" --js
 genoffice info report.ppt --diagnose --json
 ```
 
-Sparse mode reads .xlsx and .xlsm records in file order. It defaults to the whole active sheet and accepts an optional A1 range. Each cell has a `ref` and a stored text `value`, including numeric spellings and date serials. A formula without a nonempty cached value has `value: null`. Local formula expressions omit the leading equals sign. A shared follower may have an empty expression and a `sharedIndex`. No formulas are evaluated or links fetched. Empty styling cells are omitted.
+Sparse mode reads .xlsx and .xlsm records in file order. It defaults to the whole active sheet and accepts an optional A1 range. Each cell has a `ref` and a stored text `value`, including numeric spellings and date serials. A formula with no cached result returns `value: null`. A cached empty string returns `value: ""`. Neither contributes to `nonEmpty`, and only a missing cache contributes to `withoutValue`. Local formula expressions omit the leading equals sign. A shared follower may have an empty expression and a `sharedIndex`. No formulas are evaluated or links fetched. Empty styling cells are omitted.
 
 Follow `nextCursor` with the same input bytes, sheet and range until `truncated` is false. The MCP parameter `page_size` defaults to 2,000 and accepts 1 to 50,000 cells. A 4 MiB cell payload limit can shorten a page. For totals and the actual used range, request `stats` without paging. Grid filters, formats and row limits are separate from sparse mode. Padded grids over one million cells are refused before allocation and native range limits still apply.
 

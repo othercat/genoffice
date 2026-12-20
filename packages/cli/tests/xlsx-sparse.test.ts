@@ -4,7 +4,7 @@ import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { xlsxSidecarPath } from '../src/resources'
 import { run, tempDir } from './helpers'
-import { book } from './xlsx-helpers'
+import { book, part } from './xlsx-helpers'
 
 async function fixture() {
   const path = await book(tempDir(), [['seed']])
@@ -28,6 +28,49 @@ const sparse = async (path: string, ...opts: string[]) => {
 }
 
 describe('sparse reads', () => {
+  it('distinguishes cached empty text from missing formula values in sparse pages and counts', async () => {
+    const path = await fixture()
+    const zip = await JSZip.loadAsync(readFileSync(path))
+    zip.file('xl/sharedStrings.xml', '<sst><si/></sst>')
+    zip.file(
+      'xl/worksheets/sheet1.xml',
+      '<worksheet><sheetData><row r="1">' +
+        '<c r="A1" t="str"><f>""</f><v></v></c>' +
+        '<c r="B1" t="str"><f>""</f><v/></c>' +
+        '<c r="C1"><f>1+1</f><v/></c>' +
+        '<c r="D1" t="str"><f>A1</f></c>' +
+        '<c r="E1" t="s"><f>A1</f><v>0</v></c>' +
+        '<c r="F1"><f>1-1</f><v>0</v></c>' +
+        '<c r="G1" t="str"><v/></c></row></sheetData></worksheet>',
+    )
+    writeFileSync(path, await zip.generateAsync({ type: 'nodebuffer' }))
+    const first = await sparse(path, '--page-size', '2')
+    const last = await sparse(path, '--cursor', first.nextCursor)
+    expect([...first.cells, ...last.cells].map((cell) => cell.value)).toEqual([
+      '',
+      '',
+      null,
+      null,
+      '',
+      '0',
+    ])
+    expect((await sparse(path, '--stats')).stats).toEqual({
+      count: 6,
+      nonEmpty: 1,
+      formulas: 6,
+      withoutValue: 2,
+      usedRange: 'A1:F1',
+    })
+  })
+
+  it.runIf(xlsxSidecarPath())('round-trips a formula that evaluates to empty text', async () => {
+    const path = await book(tempDir(), [[1, '=IF(A1=1,"","other")']])
+    const xml = await part(path, 'xl/worksheets/sheet1.xml')
+    expect(xml).toMatch(/<c r="B1"[^>]* t="str"[^>]*><f>[^<]+<\/f><v><\/v><\/c>/)
+    const result = await sparse(path, '--range', 'B1')
+    expect(result.cells).toEqual([{ ref: 'B1', formula: 'IF(A1=1,"","other")', value: '' }])
+  })
+
   it('keeps an empty formula cache distinct from shared string zero', async () => {
     const path = await fixture()
     const zip = await JSZip.loadAsync(readFileSync(path))

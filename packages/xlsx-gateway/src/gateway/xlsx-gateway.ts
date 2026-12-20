@@ -619,7 +619,7 @@ export async function readSheetRows(buffer: Buffer, sheetName?: string): Promise
 
 export interface StoredCell {
   ref: string
-  /** Stored text, including the exact spelling of numeric values. */
+  /** Stored text, including empty formula strings. Null means no cached value. */
   value: string | null
   /** Empty for a shared formula follower with no local expression. */
   formula?: string
@@ -648,19 +648,22 @@ function* storedCells(xml: string, sharedStrings: readonly string[]): Generator<
     const ref = readXmlAttribute(attrs, 'r')
     if (!ref || !isGridCellAddress(ref)) throw new Error('Invalid worksheet cell address.')
     const type = readXmlAttribute(attrs, 't')
-    let text: string
+    let text: string | null
     if (type === 's') {
       const index = /<v\b[^>]*>([^<]+)<\/v>/.exec(body)?.[1]?.trim()
       if (index && (!/^\d+$/.test(index) || sharedStrings[Number(index)] === undefined))
         throw new Error('Invalid shared string index.')
       // An empty cache is not a reference to shared string zero.
-      text = index ? sharedStrings[Number(index)]! : ''
+      text = index ? sharedStrings[Number(index)]! : null
     } else {
       text = cellText(body, type, sharedStrings)
+      // A typed empty <v/> represents a string result. An untyped empty
+      // placeholder or an absent <v> leaves the formula uncomputed.
+      if (!text && !(type === 'str' && /<v[\s/>]/.test(body))) text = null
     }
     const f = /<f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/.exec(body)
     if (!text && !f) continue
-    const cell: StoredCell = { ref, value: text || null }
+    const cell: StoredCell = { ref, value: text }
     if (f) {
       cell.formula = decodeXmlText(f[2] ?? '')
       const si = readXmlAttribute(f[1] ?? '', 'si')
@@ -2898,8 +2901,8 @@ function patchFormulaCachedValue(
   if (!/<f[\s/>]/.test(body)) return worksheetXml
   const attrs = `${existing[1] ?? ''}${existing[2] ?? ''}`
   // Formula results carry t="str" for text, t="e" for an engine-typed error,
-  // no t (numeric default) otherwise; booleans use t="b" with 1/0. A null
-  // result drops the cached value entirely.
+  // no t (numeric default) otherwise; booleans use t="b" with 1/0. Keep
+  // empty text as t="str" with an empty <v>. Only null drops the cache.
   const numeric = typeof value === 'number' && Number.isFinite(value)
   // Collapse the leftover whitespace too: group1's space before r= survives
   // the strip, and re-splicing it per rewrite grew one blank per rewrite.
@@ -2918,7 +2921,7 @@ function patchFormulaCachedValue(
   } else if (typeof value === 'object' && value !== null) {
     typeAttr = ' t="e"'
     valueXml = `<v>${escapeCellText(value.error)}</v>`
-  } else if (value !== null && value !== undefined && value !== '') {
+  } else if (value !== null && value !== undefined) {
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }
