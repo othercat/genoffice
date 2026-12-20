@@ -583,6 +583,34 @@ describe('manual download fallback', () => {
     return actions
   }
 
+  it('uses the fork release feed without installing an ad-hoc ZIP on quit', async () => {
+    Object.defineProperty(process, 'resourcesPath', { value: '/res', configurable: true })
+    const restoreArch = setArch('arm64')
+    try {
+      readFileSyncMock.mockReturnValue(
+        'provider: generic\nurl: https://github.com/othercat/genoffice/releases/latest/download/\n',
+      )
+      const { initAutoUpdater, usesReleaseZip } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'beta',
+        () => true,
+        () => true,
+      )
+      expect(usesReleaseZip()).toBe(true)
+      expect(updaterState.channel).toBe('latest')
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
+      updaterState.listeners.get('update-available')!({ version: '0.14.1', files: macFiles })
+      expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+      lastShownActions().onInstall()
+      expect(quitAndInstall).not.toHaveBeenCalled()
+      expect(downloadUpdate).not.toHaveBeenCalled()
+    } finally {
+      restoreArch()
+    }
+  })
+
   it('opens the feed-derived installer matching channel base URL and arm64 arch', async () => {
     Object.defineProperty(process, 'resourcesPath', { value: '/res', configurable: true })
     readFileSyncMock.mockReturnValue('provider: generic\nurl: https://cdn.example.com/mac/\n')
@@ -692,7 +720,7 @@ describe('manual download fallback', () => {
     const actions = await failTwiceIntoManual(macFiles)
     actions.onOpenDownload()
     expect(openExternal).toHaveBeenCalledWith(
-      'https://github.com/genspark-ai/genoffice/releases/latest',
+      'https://github.com/othercat/genoffice/releases/latest',
     )
   })
 
@@ -703,7 +731,7 @@ describe('manual download fallback', () => {
     ])
     actions.onOpenDownload()
     expect(openExternal).toHaveBeenCalledWith(
-      'https://github.com/genspark-ai/genoffice/releases/latest',
+      'https://github.com/othercat/genoffice/releases/latest',
     )
   })
 })
@@ -761,7 +789,7 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
     expect(showMessageBox).toHaveBeenCalledTimes(1)
     expect(lastDialogOpts().buttons.length).toBe(2)
     expect(openExternal).toHaveBeenCalledWith(
-      'https://github.com/genspark-ai/genoffice/releases/latest',
+      'https://github.com/othercat/genoffice/releases/latest',
     )
     expect(checkForUpdates).not.toHaveBeenCalled()
   })

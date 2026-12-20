@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { assertAllowed, readInput, type PathContext } from '../fs'
@@ -23,6 +23,8 @@ export const RENDERABLE = [
 
 export interface RenderOptions {
   outDir: string
+  stem?: string
+  previewDocx?: Uint8Array
   scale: number
   /** 0-based page to render; all pages when absent */
   only?: number
@@ -76,9 +78,12 @@ export async function renderToPngs(
     )
   }
   const tmpPdf = ext === 'pdf' ? null : join(tmpdir(), `genoffice-render-${randomUUID()}.pdf`)
+  const scratch = opts.previewDocx ? mkdtempSync(join(tmpdir(), 'genoffice-review-')) : null
   try {
-    if (tmpPdf) await exportPreviewPdf(path, tmpPdf, { env: ctx.env, log: opts.log })
-    const stem = basename(path, extname(path))
+    const input = scratch ? join(scratch, basename(path)) : path
+    if (scratch && opts.previewDocx) writeFileSync(input, opts.previewDocx, { mode: 0o600 })
+    if (tmpPdf) await exportPreviewPdf(input, tmpPdf, { env: ctx.env, log: opts.log })
+    const stem = opts.stem ?? basename(path, extname(path))
     const files: RenderedFile[] = []
     // each page is written as soon as it is rendered, so only one PNG is held
     // at a time (genoffice#2788). Pages land under a partial name and take
@@ -107,6 +112,7 @@ export async function renderToPngs(
     for (const f of files) renameSync(partial(f), f.path)
     return files
   } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true })
     if (tmpPdf) rmSync(tmpPdf, { force: true })
   }
 }

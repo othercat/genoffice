@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { flagBool, flagString } from '../args'
 import { readInput, resolveInput } from '../fs'
+import { docxPreview, REVISION_VIEWS, type RevisionView } from '../formats/docx-preview'
 import { contactSheet, cropPng } from '../formats/png'
 import { describeDeck, openDeck, type ElementSummary } from '../formats/pptx'
 import {
@@ -24,9 +25,20 @@ export const renderCommand: CommandDef = {
   summary:
     'One PNG per page of a document, as the GenOffice renderer lays it out: the picture an agent looks at to check a Word document, a workbook or a page it just made.',
   usage:
-    'render <file> --out <dir> [--page n] [--scale n] [--el e_12[,e_13] [--pad px]] [--grid [--cols n] [--tile px]]',
+    'render <file> --out <dir> [--page n] [--scale n] [--phonetic-guides] [--revision-view markup|accepted|rejected] [--el e_12[,e_13] [--pad px]] [--grid [--cols n] [--tile px]]',
   options: [
     { name: 'out', value: 'dir', description: 'directory for the PNGs (<stem>-NN.png; required)' },
+    {
+      name: 'phonetic-guides',
+      description:
+        'docx: include document-wide readings and before/after changes in body, footnotes and endnotes (first 80 of each)',
+    },
+    {
+      name: 'revision-view',
+      value: 'mode',
+      description:
+        'docx: markup (default), accepted or rejected. Simulate all changes without editing the file.',
+    },
     { name: 'page', value: 'n', description: 'only this 1-based page (default: every page)' },
     {
       name: 'scale',
@@ -95,14 +107,37 @@ export const renderCommand: CommandDef = {
       }
       only = [...slides][0]
     }
+    const guides = flagBool(args, 'phonetic-guides')
+    const review = flagString(args, 'revision-view')
+    if ((guides || review !== undefined) && extname(path).toLowerCase() !== '.docx')
+      throw new CliError(
+        EXIT.usage,
+        'Only .docx supports --phonetic-guides and --revision-view',
+        undefined,
+        { reason: 'unsupported' },
+      )
+    const view = review ?? 'markup'
+    if (!REVISION_VIEWS.some((v) => v === view))
+      throw new CliError(
+        EXIT.usage,
+        'Expected --revision-view markup, accepted or rejected',
+        undefined,
+        { reason: 'invalid_argument' },
+      )
+    const preview =
+      guides || view !== 'markup'
+        ? await docxPreview(readInput(path), view as RevisionView, guides)
+        : undefined
+    const stem = basename(path, extname(path)) + (view === 'markup' ? '' : '-' + view)
     const files = await renderToPngs(path, ctx, {
+      stem,
+      previewDocx: preview?.input,
       outDir,
       scale: parseScale(flagString(args, 'scale')),
       only,
       range: { flag: 'page', oneBased: true },
       log: ctx.log,
     })
-    const stem = basename(path, extname(path))
     const crops: (RenderedFile & { el: string })[] = []
     if (targets.length) {
       const page = files[0]!
@@ -128,6 +163,9 @@ export const renderCommand: CommandDef = {
     const detail: Record<string, unknown> = {
       files: [...files, ...crops].map((f) => ({ ...f, page: f.page + 1 })),
       formats: RENDERABLE,
+      ...(guides || review !== undefined
+        ? { revisionView: view, phoneticGuides: preview?.phoneticGuides }
+        : {}),
       via: path.toLowerCase().endsWith('.pdf') ? 'pdfium' : 'genoffice --headless-export + pdfium',
     }
     if (flagBool(args, 'grid')) {

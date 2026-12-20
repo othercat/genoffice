@@ -3,6 +3,7 @@ import path from 'node:path'
 import { app, dialog, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { autoUpdater, CancellationToken } from 'electron-updater'
+import { downloadReleaseZip, RELEASE_PAGE, RELEASE_FEED } from './github-release'
 import { installResumeDownload } from './update-resume'
 import type { UpdateInfo } from 'electron-updater'
 import { createI18n, getUiLang, htmlLang } from '@genoffice/i18n'
@@ -448,7 +449,15 @@ const MANUAL_FALLBACK_AFTER = 2
 // and signing track, so a stable/legacy-track user could land on the wrong
 // build. Preferred is the CDN installer derived from the user's own update
 // feed (see manualDownloadUrlFor), which matches channel, track, and arch.
-const DOWNLOAD_PAGE_URL = 'https://github.com/genspark-ai/genoffice/releases/latest'
+const DOWNLOAD_PAGE_URL = RELEASE_PAGE
+
+export function usesReleaseZip(): boolean {
+  return (
+    process.platform === 'darwin' &&
+    process.arch === 'arm64' &&
+    updateFeedBaseUrl() === RELEASE_FEED
+  )
+}
 
 /// Trusted HTTPS base URL baked into resources/app-update.yml. Manual download
 /// links are always rebuilt from this base rather than trusting URLs supplied
@@ -566,10 +575,18 @@ function uiStrings(): UpdateUiStrings {
   return {
     title: tUpd(lang, 'updTitle'),
     headline: tUpd(lang, 'updHeadline'),
-    desc: tUpd(lang, 'updDesc'),
+    desc: usesReleaseZip()
+      ? lang === 'zh'
+        ? '从 othercat/genoffice 下载并校验 ZIP。请退出应用后手动替换旧版。'
+        : 'Download and verify the ZIP from othercat/genoffice. Quit and replace the app manually.'
+      : tUpd(lang, 'updDesc'),
     download: tUpd(lang, 'updDownload'),
     later: tUpd(lang, 'updLater'),
-    install: tUpd(lang, 'updInstall'),
+    install: usesReleaseZip()
+      ? lang === 'zh'
+        ? '在访达中显示已校验的 ZIP'
+        : 'Show verified ZIP in Finder'
+      : tUpd(lang, 'updInstall'),
     downloading: tUpd(lang, 'updDownloading'),
     failed: tUpd(lang, 'updFailed'),
     retry: tUpd(lang, 'updRetry'),
@@ -594,7 +611,7 @@ export function applyUpdateChannel(channel: UpdateChannel): void {
   resetDownloadFlow?.()
   // the user asked for this channel: it gets the card, not a quiet download
   quietCheck = false
-  autoUpdater.channel = CHANNEL_FEED[channel]
+  autoUpdater.channel = usesReleaseZip() ? 'latest' : CHANNEL_FEED[channel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -706,7 +723,10 @@ export function initAutoUpdater(
     return
 
   updaterActive = true
-  autoUpdater.channel = CHANNEL_FEED[initialChannel]
+  const releaseZip = usesReleaseZip()
+  let offer: UpdateInfo | null = null
+  let verifiedZip: string | null = null
+  autoUpdater.channel = releaseZip ? 'latest' : CHANNEL_FEED[initialChannel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -715,7 +735,7 @@ export function initAutoUpdater(
   // a deb: DebUpdater installs through `dpkg -i` behind a pkexec prompt, and a
   // root password dialog standing in front of a quit the user did not relate
   // to an update is worse than the click the explicit button asks for.
-  autoUpdater.autoInstallOnAppQuit = !isLinuxDeb
+  autoUpdater.autoInstallOnAppQuit = !isLinuxDeb && !releaseZip
   // full-package policy: never attempt blockmap differential downloads
   // (CI does not publish .blockmap files)
   autoUpdater.disableDifferentialDownload = true
@@ -766,6 +786,8 @@ export function initAutoUpdater(
     downloadToken = null
     downloadGen += 1
     latestSeenVersion = null
+    offer = null
+    verifiedZip = null
     manualDownloadUrl = null
     failedAttempts = 0
     downloadInFlight = false
@@ -777,12 +799,28 @@ export function initAutoUpdater(
   /** Download the version on offer. The card's "Update Now" button and the
    *  quiet background download share this path. */
   const startDownload = (): void => {
-    if (downloadInFlight || phase === 'downloaded') return
+    if (downloadInFlight || phase === 'downloaded' || !offer) return
     downloadInFlight = true
     setPhase({ phase: 'downloading', percent: 0 })
     const gen = ++downloadGen
     downloadToken = new CancellationToken()
-    autoUpdater.downloadUpdate(downloadToken).catch((err) => {
+    const download = releaseZip
+      ? downloadReleaseZip(
+          offer,
+          app.getPath('downloads'),
+          (autoUpdater as unknown as Parameters<typeof installResumeDownload>[0]).httpExecutor,
+          downloadToken,
+          (percent) => {
+            if (gen === downloadGen && downloadInFlight) setPhase({ phase: 'downloading', percent })
+          },
+        ).then((file) => {
+          if (gen !== downloadGen) return
+          verifiedZip = file
+          downloadInFlight = false
+          setPhase({ phase: 'downloaded', percent: 100 })
+        })
+      : autoUpdater.downloadUpdate(downloadToken)
+    download.catch((err) => {
       if (gen !== downloadGen) return
       log('download failed:', err?.message ?? err)
       failDownload()
@@ -792,6 +830,11 @@ export function initAutoUpdater(
   const actions = {
     onDownload: startDownload,
     onInstall: () => {
+      if (releaseZip) {
+        if (verifiedZip) shell.showItemInFolder(verifiedZip)
+        closeUpdateWindow()
+        return
+      }
       closeUpdateWindow()
       if (latestSeenVersion === null) return
       // let the window fully close before tearing the app down
@@ -836,9 +879,10 @@ export function initAutoUpdater(
       percent = 0
     }
     latestSeenVersion = info.version
-    manualDownloadUrl = manualDownloadUrlFor(info)
+    offer = info
+    manualDownloadUrl = releaseZip ? RELEASE_PAGE : manualDownloadUrlFor(info)
     log('update available:', info.version)
-    if (quietCheck && silentInstallEnabled() && !isLinuxDeb) {
+    if (quietCheck && silentInstallEnabled() && !isLinuxDeb && !releaseZip) {
       // quiet path: no card, the package downloads in the background and the
       // app installs it when it quits (genoffice#2389). Not for a deb: its
       // install is the pkexec-backed `dpkg -i` that only the explicit
@@ -861,6 +905,7 @@ export function initAutoUpdater(
   })
 
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
+    if (releaseZip) return
     if (info.version !== latestSeenVersion) {
       log('downloaded:', info.version, 'ignored (stale after channel switch)')
       return

@@ -1,0 +1,95 @@
+name: macOS release
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 of the locally verified Apple silicon ZIP
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'othercat/genoffice' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      release: ${{ steps.draft.outputs.release }}
+      tag: ${{ steps.draft.outputs.tag }}
+      assets: ${{ steps.draft.outputs.assets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the draft against main and the local build
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          tag="v$(node -p 'require("./apps/shell/package.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          id="$(gh release view "$tag" --json databaseId --jq .databaseId)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" > "$RUNNER_TEMP/draft.json"
+          jq -e '.draft and (.prerelease | not) and (.assets | length == 3)' "$RUNNER_TEMP/draft.json"
+          echo "release=$(jq -r .id "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "assets=$(jq -c '[.assets[].id] | sort' "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
+          gh release download "$tag" --dir "$RUNNER_TEMP/assets"
+          cd "$RUNNER_TEMP/assets"
+          name="GenOffice-${tag#v}-arm64.zip"
+          test "$(shasum -a 256 "$name" | cut -d' ' -f1)" = "$EXPECTED"
+          test "$(cat SHA256SUMS)" = "$EXPECTED  $name"
+      - name: Check package, sandbox, tag and update feed
+        run: |
+          node scripts/verify-release-mac.cjs "$RUNNER_TEMP/assets" "$GITHUB_SHA"
+      - name: Install locked test dependencies
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Test update and preview paths
+        run: |
+          npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
+          npm run test -w @genoffice/docs -- tests/quicklook.test.ts tests/phonetic-guide.test.ts tests/story-revisions.test.ts
+          npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts
+  publish:
+    runs-on: ubuntu-latest
+    needs: check
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - name: Publish the verified draft only if the release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          DRAFT_ID: ${{ needs.check.outputs.release }}
+          ASSETS: ${{ needs.check.outputs.assets }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "$repo/releases/$DRAFT_ID" | jq -e --arg tag "$TAG" --argjson ids "$ASSETS" \
+            '.draft and (.prerelease | not) and .tag_name == $tag and ([.assets[].id] | sort) == $ids'
+          latest="$(gh api "$repo/releases" --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // ""')"
+          if [[ -n "$latest" ]]; then
+            test "$TAG" != "$latest"
+            test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
+          fi
+          gh api -X PATCH "$repo/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq .html_url
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = "$TAG"

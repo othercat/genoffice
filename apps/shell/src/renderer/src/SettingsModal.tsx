@@ -1829,6 +1829,7 @@ export function SettingsModal({
   const [legacyImportPrompt, setLegacyImportPrompt] = useState(true)
   const [pdfDefaultZoom, setPdfDefaultZoom] = useState<PdfDefaultZoom>('width')
   const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
+  const [releaseZip, setReleaseZip] = useState(false)
   const [appVersion, setAppVersion] = useState('')
   const [updateState, setUpdateState] = useState<UpdateUiState | null>(null)
 
@@ -1884,6 +1885,9 @@ export function SettingsModal({
     })
     void window.aiOffice.getAuthorName?.().then((v) => {
       if (alive) setAuthorName(v)
+    })
+    void window.aiOffice.usesReleaseZip?.().then((enabled) => {
+      if (alive) setReleaseZip(enabled)
     })
     void window.aiOffice.getUpdateChannel?.().then((ch) => {
       if (alive) setChannel(ch)
@@ -2508,31 +2512,51 @@ export function SettingsModal({
                         onClick={() => void window.aiOffice.openUpdateDialog?.()}
                       >
                         {updateState.phase === 'downloaded'
-                          ? t('setUpdateRestart')
+                          ? updateState.strings.install
                           : t('setUpdateTo', { version: updateState.version })}
                       </button>
                     )}
                   </div>
                 )}
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <label className="set-field-label">{t('updateChannel')}</label>
+                {releaseZip ? (
+                  <div className="set-field">
+                    <div className="set-field-text">
+                      <label className="set-field-label">GitHub · othercat/genoffice</label>
+                      <div className="set-field-desc">
+                        {lang === 'zh'
+                          ? '稳定版 · 下载并校验后手动安装'
+                          : 'Stable · Verify the download and install manually'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="set-update-btn"
+                      onClick={() => void window.aiOffice.checkRelease?.()}
+                    >
+                      {lang === 'zh' ? '检查更新' : 'Check for updates'}
+                    </button>
                   </div>
-                  <Dropdown
-                    className="set-dd"
-                    value={channel}
-                    ariaLabel={t('updateChannel')}
-                    options={CHANNEL_OPTIONS.map((opt) => ({
-                      value: opt.value,
-                      label: t(opt.labelKey),
-                    }))}
-                    onPick={(v) => {
-                      const next = v === 'beta' ? 'beta' : 'stable'
-                      setChannel(next)
-                      void window.aiOffice.setUpdateChannel(next)
-                    }}
-                  />
-                </div>
+                ) : (
+                  <div className="set-field">
+                    <div className="set-field-text">
+                      <label className="set-field-label">{t('updateChannel')}</label>
+                    </div>
+                    <Dropdown
+                      className="set-dd"
+                      value={channel}
+                      ariaLabel={t('updateChannel')}
+                      options={CHANNEL_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: t(opt.labelKey),
+                      }))}
+                      onPick={(v) => {
+                        const next = v === 'beta' ? 'beta' : 'stable'
+                        setChannel(next)
+                        void window.aiOffice.setUpdateChannel(next)
+                      }}
+                    />
+                  </div>
+                )}
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
@@ -2552,25 +2576,27 @@ export function SettingsModal({
                     }}
                   />
                 </div>
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <div className="set-field-stack">
-                      <div className="set-field-label">{t('setSilentInstall')}</div>
-                      <div className="set-field-desc">{t('setSilentInstallDesc')}</div>
+                {!releaseZip && (
+                  <div className="set-field">
+                    <div className="set-field-text">
+                      <div className="set-field-stack">
+                        <div className="set-field-label">{t('setSilentInstall')}</div>
+                        <div className="set-field-desc">{t('setSilentInstallDesc')}</div>
+                      </div>
                     </div>
+                    <button
+                      className="set-switch"
+                      role="switch"
+                      aria-checked={silentInstallOn}
+                      aria-label={t('setSilentInstall')}
+                      onClick={() => {
+                        const next = !silentInstallOn
+                        setSilentInstallOn(next)
+                        void window.aiOffice.setSilentInstallUpdate?.(next).catch(() => {})
+                      }}
+                    />
                   </div>
-                  <button
-                    className="set-switch"
-                    role="switch"
-                    aria-checked={silentInstallOn}
-                    aria-label={t('setSilentInstall')}
-                    onClick={() => {
-                      const next = !silentInstallOn
-                      setSilentInstallOn(next)
-                      void window.aiOffice.setSilentInstallUpdate?.(next).catch(() => {})
-                    }}
-                  />
-                </div>
+                )}
               </>
             )}
           </div>

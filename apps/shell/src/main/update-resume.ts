@@ -150,7 +150,7 @@ function sha512Encoding(sha512: string): 'hex' | 'base64' {
     : 'base64'
 }
 
-async function sha512Of(file: string, encoding: 'hex' | 'base64'): Promise<string> {
+export async function sha512Of(file: string, encoding: 'hex' | 'base64'): Promise<string> {
   const hash = createHash('sha512')
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
   return hash.digest(encoding)

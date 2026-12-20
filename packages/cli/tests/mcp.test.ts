@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { docxPreview } from '../src/formats/docx-preview'
 import { defaultRegistry } from '../src/cli'
 import { DECK_TOOLS } from '../src/mcp/deck'
 import { loadCatalog } from '../src/commands/guide'
@@ -620,6 +621,24 @@ describe('mcp server', () => {
     ])
     for (const r of changes)
       expect(r.guide).toMatchObject({ base: '川', before: 'chuan', after: 'chuān <&>' })
+    const source = readFileSync(pending)
+    for (const view of ['markup', 'accepted', 'rejected'] as const) {
+      const { input, phoneticGuides } = await docxPreview(source, view, true)
+      expect(phoneticGuides).toMatchObject({
+        count: 6,
+        changeCount: 9,
+        scope: 'document',
+        truncated: false,
+      })
+      expect(phoneticGuides!.items.map((g) => g.reading)).toEqual(
+        Array(3)
+          .fill(view === 'rejected' ? original : revised)
+          .flat(),
+      )
+      if (view === 'markup') expect(input).toBeUndefined()
+      else expect(input?.byteLength).toBeGreaterThan(0)
+    }
+    expect(readFileSync(pending)).toEqual(source)
     const one = join(dir, 'review-one.docx')
     await apply(pending, one, [{ op: 'reject_changes', ids: [changes[1].id] }])
     const part = (await call('docs_read', { file: one, notes: true, revisions: true })).json()

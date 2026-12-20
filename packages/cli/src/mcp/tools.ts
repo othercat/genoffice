@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { CommandRegistry, OptionDef } from '../registry'
 import type { McpMode } from './run'
+import { REVISION_VIEWS } from '../formats/docx-preview'
 import { READ_UNITS } from '../length-units'
 import type { JsonSchema } from '../op-catalog'
 import type { TypedKey, TypedSchemas } from './op-schemas'
@@ -502,12 +503,14 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     images: true,
     description:
-      'Render docx, xlsx, pptx, pdf, md or html to PNGs in a folder. Bounded previews attached. Use page to inspect one page or grid for a contact sheet.',
+      'Render docx, xlsx, pptx, pdf, md or html to PNGs in a folder. Bounded previews attached. Use page or grid. DOCX supports phonetic_guides and revision_view.',
     positionals: [{ key: 'file', description: 'path of the document' }],
     options: [
       { key: 'out', description: 'directory for the PNGs (required)', required: true },
       'page',
       'scale',
+      'phonetic-guides',
+      { key: 'revision-view', choices: REVISION_VIEWS },
       'el',
       'pad',
       'grid',

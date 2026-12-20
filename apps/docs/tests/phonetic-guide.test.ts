@@ -1,5 +1,6 @@
 /** Phonetic Guide: a reading goes on selected text, is changed on a guide, and comes off again. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { previewReadings } from '../src/renderer/components/PreviewGuides'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
@@ -186,6 +187,37 @@ describe('phonetic guide', () => {
     editor.storage.trackChanges.enabled = true
     applyRuby(editor, rubyTargetOf(editor.state)!, { rt: 'yuè liang' }, 'zh-CN')
     const pending = collectRevisions(editor.state.doc)
+    for (const [mode, expected] of [
+      ['none', 'yuè liang'],
+      ['original', 'moon'],
+    ] as const) {
+      const notes = [
+        {
+          id: '1',
+          text: 'base',
+          richParas: [
+            [
+              {
+                text: 'base',
+                ruby: { xml: '', rt: 'yuè liang' },
+                ins: { author: 'Reviewer', id: '1', date: '' },
+              },
+              {
+                text: 'base',
+                ruby: { xml: '', rt: 'moon' },
+                del: { author: 'Reviewer', id: '2', date: '' },
+              },
+            ],
+          ],
+        },
+      ]
+      const groups = previewReadings(editor.state.doc, notes, notes, mode)
+      expect(groups.map((group) => group.map(([, reading]) => reading))).toEqual([
+        [expected],
+        [expected],
+        [expected],
+      ])
+    }
     expect(buildReviewEntries(editor.state.doc, pending).map((e) => e.excerpt)).toEqual([
       '月亮 · yuè liang',
       '月亮 · moon',

@@ -346,6 +346,12 @@ const homeApi: HomeApi = {
     if (!isUiLanguage(lang)) throw new Error('Invalid language.')
     await ipcRenderer.invoke(HOME_CHANNELS.setLanguage, lang)
   },
+  async usesReleaseZip() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.usesReleaseZip)) === true
+  },
+  async checkRelease() {
+    await ipcRenderer.invoke(HOME_CHANNELS.checkRelease)
+  },
   async getUpdateChannel() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getUpdateChannel)
     return result === 'beta' ? 'beta' : 'stable'

@@ -6799,6 +6799,50 @@ th[data-rev-fmt] {
   -webkit-app-region: no-drag;
 }
 
+.pv-guides {
+  position: relative;
+}
+
+.pv-guides-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: min(360px, 65vw);
+  max-height: 65vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 14px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  user-select: text;
+}
+
+.pv-guides-list strong {
+  display: block;
+  padding: 10px 0 6px;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
+
+.pv-guides-list div {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+@media (max-width: 900px) {
+  .pv-toolbar .pv-hint {
+    display: none;
+  }
+
+  .pv-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
 .pv-close:hover {
   background: var(--word-blue);
   border-color: var(--word-blue);

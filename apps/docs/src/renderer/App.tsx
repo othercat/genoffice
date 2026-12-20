@@ -285,6 +285,7 @@ import {
   type NoteKind,
 } from './note-format'
 import { NotePageSettle } from './note-page-settle'
+import { PreviewGuides } from './components/PreviewGuides'
 import { PaginationPreview } from './components/PaginationPreview'
 import { imageParaPaginationMeta, paraPaginationMeta, tableWidowOff } from './editor/para-flags'
 import {
@@ -1957,7 +1958,12 @@ export function App() {
     setTrackChanges((v) => !v)
     setTrackRevisionsDirty(true)
   }, [])
-  const [revisionDisplay, setRevisionDisplay] = useState<RevisionDisplayMode>('all')
+  const [editorDisplay, setRevisionDisplay] = useState<RevisionDisplayMode>('all')
+  const [previewDisplay, setPreviewDisplay] = useState<RevisionDisplayMode | null>(null)
+  const revisionDisplay = showPagePreview ? (previewDisplay ?? editorDisplay) : editorDisplay
+  useEffect(() => {
+    if (!showPagePreview) setPreviewDisplay(null)
+  }, [showPagePreview])
   /** the user picked a Markup view this session: opening another document keeps it */
   const revisionDisplayRef = useRef(revisionDisplay)
   revisionDisplayRef.current = revisionDisplay
@@ -14322,6 +14328,21 @@ export function App() {
 
       {doc && showPagePreview && section && (
         <PaginationPreview
+          key={revisionDisplay}
+          controls={
+            editor &&
+            !showPrintDialog &&
+            !exportLocksPreview && (
+              <PreviewGuides
+                root={editor.state.doc}
+                footnotes={footnotes}
+                endnotes={endnotes}
+                revisions={allRevisions}
+                mode={revisionDisplay}
+                onMode={setPreviewDisplay}
+              />
+            )
+          }
           section={section}
           canvasTop={canvasTop}
           layout={layoutNow}

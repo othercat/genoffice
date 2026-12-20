@@ -395,6 +395,8 @@ export interface HomeApi {
   /** switch + persist the UI language; main rebuilds its menus to match */
   setLanguage(lang: UiLanguage): Promise<void>
   /** current update channel (persisted in userData/app-settings.json; default 'stable') */
+  usesReleaseZip?(): Promise<boolean>
+  checkRelease?(): Promise<void>
   getUpdateChannel(): Promise<UpdateChannel>
   /** switch + persist the update channel; triggers an immediate update check */
   setUpdateChannel(channel: UpdateChannel): Promise<void>
@@ -725,6 +727,8 @@ export const HOME_CHANNELS = {
   folderChanged: 'home:folder-changed',
   getLanguage: 'home:get-language',
   setLanguage: 'home:set-language',
+  usesReleaseZip: 'home:uses-release-zip',
+  checkRelease: 'home:check-release',
   getUpdateChannel: 'home:get-update-channel',
   setUpdateChannel: 'home:set-update-channel',
   getAutoUpdateCheck: 'home:get-auto-update-check',

@@ -3,7 +3,7 @@
 // (pdfium wasm, xlsx sidecar, OCR helper) are located by src/resources.ts.
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -45,11 +45,11 @@ const rawText = {
   name: 'raw-text',
   setup(b) {
     b.onResolve({ filter: /\?raw$/ }, (args) => ({
-      path: resolve(args.resolveDir, args.path.replace(/\?raw$/, '')),
+      path: relative(here, resolve(args.resolveDir, args.path.replace(/\?raw$/, ''))),
       namespace: 'raw-text',
     }))
     b.onLoad({ filter: /.*/, namespace: 'raw-text' }, async (args) => ({
-      contents: await readFile(args.path, 'utf8'),
+      contents: await readFile(resolve(here, args.path), 'utf8'),
       loader: 'text',
     }))
   },

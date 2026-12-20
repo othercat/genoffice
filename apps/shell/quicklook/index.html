@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'self'; img-src data: blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+/>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #e9eaec;
+    color: #101114;
+    font:
+      12pt/1.55 'Times New Roman',
+      'Songti SC',
+      serif;
+    overflow-wrap: anywhere;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font: 12px system-ui;
+    color: #525861;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 7px 18px;
+    background: #f7f7f8;
+    border-bottom: 1px solid #ddd;
+  }
+  article {
+    display: flex;
+    flex-direction: column;
+    margin: 12px auto;
+    background: white;
+    box-shadow: 0 1px 5px #0002;
+    width: min(var(--w), 100%);
+    padding: var(--margins);
+    min-height: var(--h);
+  }
+  p {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+  footer {
+    margin-top: auto;
+    padding-top: 14px;
+    font-size: 10.5pt;
+    line-height: 1.5;
+  }
+  footer:empty {
+    display: none;
+  }
+  footer::before {
+    display: block;
+    content: '';
+    width: 34%;
+    border-top: 1px solid;
+    margin-bottom: 10px;
+  }
+  sup {
+    font: 70% system-ui;
+    vertical-align: super;
+  }
+  ruby {
+    white-space: nowrap;
+    ruby-align: center;
+  }
+  rt {
+    color: inherit;
+    font-weight: normal;
+    letter-spacing: normal;
+    -webkit-text-stroke: 0.12px;
+  }
+  ins,
+  del {
+    color: #ad2424;
+  }
+  table {
+    border-collapse: collapse;
+    max-width: 100%;
+  }
+  td {
+    border: 1px solid #aaa;
+    padding: 2px 4px;
+  }
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+  @media (max-width: 600px) {
+    article {
+      padding: 20px 16px;
+    }
+  }
+</style>
+<header>
+  <span>GenOffice</span
+  ><select hidden></select>
+</header>
+<main></main>
+<script src="preview.js"></script>

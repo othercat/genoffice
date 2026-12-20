@@ -1,0 +1,100 @@
+// Run after "npm run notices && npm run build:all" on an Apple silicon Mac.
+// No signing credentials, source tree, local settings or user data are needed.
+const { execFileSync: run } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } = require('node:fs')
+const { join, resolve } = require('node:path')
+const { build, Platform, Arch } = require('electron-builder')
+const { signAsync } = require('@electron/osx-sign')
+const buildPreview = require('../apps/shell/quicklook/build.cjs')
+const { version } = require('../apps/shell/package.json')
+
+async function main() {
+  if (process.arch !== 'arm64' || process.platform !== 'darwin') throw Error('Requires macOS arm64')
+  const revision = run('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const projectDir = resolve(__dirname, '../apps/shell')
+  const dest = resolve(process.argv[2] || join(projectDir, 'release', version))
+  const output = join(dest, 'pack')
+  const assets = join(dest, 'assets')
+  if (existsSync(output) || existsSync(assets)) throw Error('Use a fresh release directory')
+  for (const name of Object.keys(process.env))
+    if (/^(GENOFFICE_|CSC_|APPLE_)/.test(name)) delete process.env[name]
+  process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+  const config = require('../apps/shell/electron-builder.cjs')
+  config.directories.output = output
+  config.extends = null
+  config.afterAllArtifactBuild = join(projectDir, 'build/notarize-dmg.js')
+  config.mac.identity = null
+  config.mac.notarize = false
+  config.mac.extendInfo.GenOfficeBuildRevision = revision
+  config.fileAssociations = config.fileAssociations.map((a) => ({ ...a, rank: 'Alternate' }))
+  for (const name of ['canvas', 'canvas-darwin-arm64'])
+    config.extraResources.push({
+      from: '../../node_modules/@napi-rs/' + name,
+      to: 'node_modules/@napi-rs/' + name,
+    })
+  if (process.env.ELECTRON_RELEASE_ARCHIVE)
+    config.electronDist = process.env.ELECTRON_RELEASE_ARCHIVE
+  await build({
+    projectDir,
+    targets: Platform.MAC.createTarget('dir', Arch.arm64),
+    config,
+    publish: 'never',
+  })
+  const app = join(output, 'mac-arm64/GenOffice.app')
+  const url = 'https://github.com/othercat/genoffice/releases/latest/download/'
+  writeFileSync(
+    join(app, 'Contents/Resources/app-update.yml'),
+    `provider: generic\nurl: ${url}\nupdaterCacheDirName: genoffice-othercat\n`,
+  )
+  buildPreview(app, version, 'arm64')
+  const extension = join(app, 'Contents/PlugIns/GenOfficePreview.appex')
+  const entitlements = join(projectDir, 'quicklook/entitlements.plist')
+  run('codesign', ['--force', '--sign', '-', '--entitlements', entitlements, extension])
+  await signAsync({
+    app,
+    identity: '-',
+    identityValidation: false,
+    preAutoEntitlements: false,
+    platform: 'darwin',
+    preEmbedProvisioningProfile: false,
+    strictVerify: true,
+    gatekeeperAssess: false,
+    optionsForFile: (file) => ({
+      entitlements: file.startsWith(extension)
+        ? entitlements
+        : join(projectDir, 'build/entitlements.mac.plist'),
+      hardenedRuntime: false,
+      timestamp: 'none',
+    }),
+  })
+  run('codesign', ['--verify', '--deep', '--strict', app])
+  const signed = run('codesign', ['-d', '--entitlements', ':-', extension], { encoding: 'utf8' })
+  if (!signed.includes('com.apple.security.app-sandbox')) throw Error('Missing Quick Look sandbox')
+  mkdirSync(assets)
+  const name = `GenOffice-${version}-arm64.zip`
+  const zip = join(assets, name)
+  run('ditto', ['-c', '-k', '--norsrc', '--keepParent', app, zip])
+  const bytes = readFileSync(zip)
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const sha512 = createHash('sha512').update(bytes).digest('base64')
+  const size = statSync(zip).size
+  writeFileSync(join(assets, 'SHA256SUMS'), sha256 + '  ' + name + '\n')
+  writeFileSync(
+    join(assets, 'latest-mac.yml'),
+    `version: ${version}
+files:
+  - url: ${name}
+    sha512: ${sha512}
+    size: ${size}
+path: ${name}
+sha512: ${sha512}
+releaseDate: '${new Date().toISOString()}'
+`,
+  )
+  console.log('Verified', revision, name, sha256)
+}
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

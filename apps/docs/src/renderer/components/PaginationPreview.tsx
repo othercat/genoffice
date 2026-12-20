@@ -376,6 +376,7 @@ export function PaginationPreview({
   anchorBlocks,
   revisionView,
   balloonKinds,
+  controls,
   onExportPdf,
   onClose,
   suppressEscape,
@@ -440,6 +441,7 @@ export function PaginationPreview({
   revisionView?: EditorView | null
   /** revision balloon kinds of the current Show Markup → Balloons mode */
   balloonKinds?: ReadonlySet<RevSpot['kind']>
+  controls?: React.ReactNode
   onExportPdf: () => void
   onClose: () => void
   /** While true (e.g. the print dialog is stacked on top), Escape must not close the preview */
@@ -1051,6 +1053,7 @@ export function PaginationPreview({
       <div className="pv-toolbar">
         <span className="pv-title">{t('appPaginationPreview')}</span>
         <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
+        {controls}
         <span className="pv-hint">{t('appPvHint')}</span>
         <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
           {t('appExportPdf')}
