@@ -1,5 +1,6 @@
 import { convertLegacyDocToDocx, LegacyDocError } from '@genoffice/doc2docx'
 import { CliError, EXIT } from '../result'
+import { legacyDataFork } from './macbinary'
 
 /**
  * .doc/.dot → .docx through the in-process legacy importer: the OLE2/FIB parse
@@ -11,7 +12,7 @@ export async function convertLegacyDoc(input: Uint8Array): Promise<{
   detail: Record<string, unknown>
 }> {
   try {
-    const result = await convertLegacyDocToDocx(input)
+    const result = await convertLegacyDocToDocx(legacyDataFork(input))
     return { bytes: result.docx, detail: { warnings: result.warnings } }
   } catch (error) {
     // stable importer codes (bad_clx, bad_table, ...) stay in detail for scripts

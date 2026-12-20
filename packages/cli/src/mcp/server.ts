@@ -181,7 +181,13 @@ function toResult(
   const outputs = opts.ctx.mode === 'http' ? attachOutputs(ok, opts.ctx) : []
   const content: CallToolResult['content'] = [
     ...(ok.status === 'partial' ? [{ type: 'text' as const, text: partialSummary(ok) }] : []),
-    { type: 'text', text: opts.plainText ? ok.summary : JSON.stringify(ok) },
+    // Keep JSON on one physical line even with a Unicode-aware line reader.
+    {
+      type: 'text',
+      text: opts.plainText
+        ? ok.summary
+        : JSON.stringify(ok).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029'),
+    },
     ...outputs,
   ]
   if (opts.images) {

@@ -617,6 +617,59 @@ export async function readSheetRows(buffer: Buffer, sheetName?: string): Promise
   return worksheetRows(worksheetXml, sharedStrings, { dateStyles, date1904 })
 }
 
+export interface StoredCell {
+  ref: string
+  /** Stored text, including the exact spelling of numeric values. */
+  value: string | null
+  /** Empty for a shared formula follower with no local expression. */
+  formula?: string
+  sharedIndex?: string
+}
+
+/** Walk sheetData in file order, independently of dimensions and formatting.
+ * Never evaluate a formula or follow an external link. */
+export async function readStoredWorksheet(buffer: Buffer, sheetName?: string) {
+  const zip = await createBufferEntrySource(buffer)
+  const workbook = await zip.readText('xl/workbook.xml')
+  const sheets = parseSheetElements(workbook)
+  const active = /<workbookView\b[^>]*\bactiveTab=["'](\d+)["']/.exec(workbook)
+  const sheet = sheetName ?? sheets[Number(active?.[1] ?? 0)]?.name ?? firstSheetName(workbook)
+  if (!sheets.some((s) => s.name === sheet)) return undefined
+  const xml = inferWorksheetAddresses(await zip.readText(await resolveWorksheetPath(zip, sheet)))
+  const data = /<sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/sheetData>)/.exec(xml)
+  if (!data) throw new Error('Worksheet has no readable sheetData.')
+  return { sheet, cells: storedCells(data[1] ?? '', await readSharedStrings(zip)) }
+}
+
+function* storedCells(xml: string, sharedStrings: readonly string[]): Generator<StoredCell> {
+  for (const match of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    const attrs = match[1] ?? ''
+    const body = match[2] ?? ''
+    const ref = readXmlAttribute(attrs, 'r')
+    if (!ref || !isGridCellAddress(ref)) throw new Error('Invalid worksheet cell address.')
+    const type = readXmlAttribute(attrs, 't')
+    let text: string
+    if (type === 's') {
+      const index = /<v\b[^>]*>([^<]+)<\/v>/.exec(body)?.[1]?.trim()
+      if (index && (!/^\d+$/.test(index) || sharedStrings[Number(index)] === undefined))
+        throw new Error('Invalid shared string index.')
+      // An empty cache is not a reference to shared string zero.
+      text = index ? sharedStrings[Number(index)]! : ''
+    } else {
+      text = cellText(body, type, sharedStrings)
+    }
+    const f = /<f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/f>)/.exec(body)
+    if (!text && !f) continue
+    const cell: StoredCell = { ref, value: text || null }
+    if (f) {
+      cell.formula = decodeXmlText(f[2] ?? '')
+      const si = readXmlAttribute(f[1] ?? '', 'si')
+      if (si !== undefined) cell.sharedIndex = si
+    }
+    yield cell
+  }
+}
+
 /** how a worksheet's numbers read as text */
 interface RowTextOptions {
   /** cellXfs indexes whose number format is a date or a time */
@@ -3588,7 +3641,7 @@ async function readSharedStrings(source: EntrySource): Promise<readonly string[]
 }
 
 export function parseSharedStringsXml(xml: string): string[] {
-  return [...xml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((itemMatch) =>
+  return [...xml.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((itemMatch) =>
     [...(itemMatch[1] ?? '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)]
       .map((textMatch) => decodeCellText(textMatch[1] ?? ''))
       .join(''),

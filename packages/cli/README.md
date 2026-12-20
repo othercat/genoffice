@@ -66,6 +66,23 @@ genoffice mcp install all   # register the stdio server with every coding agent 
 genoffice mcp list          # each agent's MCP config and whether genoffice is registered; `mcp uninstall <agent>` removes the entry
 ```
 
+For large or sparsely populated worksheets, use `sheet_read` with `sparse: true` or its CLI equivalent.
+
+```sh
+genoffice sheet read book.xlsx --sheet Data --sparse --stats --json
+genoffice sheet read book.xlsx --sheet Data --sparse --page-size 2000 --json
+genoffice sheet read book.xlsx --sheet Data --sparse --cursor "$nextCursor" --json
+genoffice info report.ppt --diagnose --json
+```
+
+Sparse mode reads .xlsx and .xlsm records in file order. It defaults to the whole active sheet and accepts an optional A1 range. Each cell has a `ref` and a stored text `value`, including numeric spellings and date serials. A formula without a nonempty cached value has `value: null`. Local formula expressions omit the leading equals sign. A shared follower may have an empty expression and a `sharedIndex`. No formulas are evaluated or links fetched. Empty styling cells are omitted.
+
+Follow `nextCursor` with the same input bytes, sheet and range until `truncated` is false. The MCP parameter `page_size` defaults to 2,000 and accepts 1 to 50,000 cells. A 4 MiB cell payload limit can shorten a page. For totals and the actual used range, request `stats` without paging. Grid filters, formats and row limits are separate from sparse mode. Padded grids over one million cells are refused before allocation and native range limits still apply.
+
+Use `info` with `diagnose: true` to identify container signatures and Office parts or streams locally. The response gives a reason code without returning file contents or internal names. A recognized container alone does not guarantee that a document can be read. An unrecognized header does not establish damage or encryption.
+
+Legacy Word and PowerPoint conversion recognizes OLE2 data forks in MacBinary III files with a matching signature, aligned fork lengths and no secondary header. Only the declared data fork enters the importer. The OLE2 reader uses the root directory entry, preserving the parent paths of embedded documents. Convert to a separate output and read it back with the matching document reader.
+
 Word and Markdown commands run the docs and markdown editors under jsdom (installed once per process, loaded lazily). Those modules are imported from the app renderers by relative path until they move into packages of their own.
 
 Workbook writes go through `@genoffice/xlsx-gateway` (the app's save path). The in-memory workbook validates and applies the cell, format and structure ops; ops the snapshot cannot hold (charts, images, tables, filters, conditional formats, validation, hyperlinks, notes, panes, page setup, protection, defined names, tab order) become the gateway's declarative save payloads, as the app's edit journal does. `add_pivot` and `add_sparkline` run headless too; only `refresh_pivot` and edits to objects created in an editor session (`add_table_row` / `add_table_column`, `delete_table_row` / `delete_table_column` / `delete_table`, `edit_shape`, `delete_visual`) are refused headless. After writing formulas genoffice evaluates them with the xlsx sidecar and stores the results as cached values, so `sheet read` and plain readers see numbers, not blanks.

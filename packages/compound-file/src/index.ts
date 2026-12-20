@@ -58,10 +58,8 @@ function toOwnedBytes(content: unknown): Uint8Array {
 }
 
 /** stream name relative to the root entry ("Root Entry/WordDocument" -> "WordDocument") */
-function streamNameOf(path: string, fallback: string): string {
-  const relative = path.startsWith('Root Entry/')
-    ? path.slice('Root Entry/'.length)
-    : path.replace(/^\/+/, '')
+function streamNameOf(path: string, fallback: string, root: string): string {
+  const relative = path.startsWith(root) ? path.slice(root.length) : path.replace(/^\/+/, '')
   return relative || fallback
 }
 
@@ -109,10 +107,14 @@ export function openOle2Container(bytes: Uint8Array, limits: Ole2Limits): Ole2Op
 
   const streams = new Map<string, Uint8Array>()
   const paths = container.FullPaths ?? []
+  // Some producers localize the root name. Strip exactly the type-5 root
+  // prefix, never the parent storage of an embedded document.
+  const root = container.FileIndex[0]
+  const prefix = root?.type === 5 && root.name ? root.name + '/' : 'Root Entry/'
   for (let index = 0; index < paths.length; index++) {
     const entry = container.FileIndex[index]
     if (!entry || entry.type !== 2) continue
-    const name = streamNameOf(paths[index] ?? '', entry.name)
+    const name = streamNameOf(paths[index] ?? '', entry.name, prefix)
     if (!name || cfbProducerStream(name) || streams.has(name)) continue
     const content = toOwnedBytes(entry.content)
     if (content.length > limits.maxStreamBytes) {

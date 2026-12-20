@@ -90,10 +90,12 @@ export const TOOLS: ToolSpec[] = [
     name: 'info',
     command: 'info',
     readOnly: true,
-    description:
-      'Metadata and a structure summary of a document (docx, xlsx, pptx, pdf, md, html, csv, whiteboard): page or slide count, sheets, block count, size. Runs locally.',
+    description: 'Local document metadata, structure and counts, or container diagnostics.',
     positionals: [{ key: 'file', description: 'path of the document' }],
-    options: ['password'],
+    options: [
+      'password',
+      { key: 'diagnose', description: 'Identify container and Office markers only.' },
+    ],
   },
   {
     name: 'convert',
@@ -298,9 +300,23 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Cells of one worksheet as raw values (0.25, date serials) with formulas keyed by A1 address, plus sheet features (panes, filter, charts, tables). Defaults to the active sheet and up to 500x100 cells; the result says when it truncated. stats for counts and the sheet list, formats for styling, column widths and row heights, where to list only cells of one kind.',
+      'Raw values, A1 formulas and features of the active or named sheet. Default grid 500x100. Use sparse for all stored cells in pages.',
     positionals: [{ key: 'file', description: 'path of the .xlsx' }],
-    options: ['sheet', 'range', 'cols', 'max-rows', 'where', 'stats', 'formats'],
+    options: [
+      'sheet',
+      'range',
+      { key: 'cols', kind: 'string' },
+      { key: 'max-rows', description: 'Grid row limit' },
+      'where',
+      { key: 'stats', description: 'Counts and used range only' },
+      { key: 'formats', description: 'Include grid styles and sizes' },
+      {
+        key: 'sparse',
+        description: 'xlsx/xlsm stored text + formulas, no recalc. With sheet, range or stats.',
+      },
+      { key: 'page-size', kind: 'integer', description: 'Sparse page size 1–50000 (default 2000)' },
+      { key: 'cursor', description: 'nextCursor for the same sparse query' },
+    ],
   },
   {
     name: 'sheet_apply',

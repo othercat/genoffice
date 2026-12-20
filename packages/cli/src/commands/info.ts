@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs'
 import { parseDocx } from '@genoffice/docx-engine'
 import { openPptx } from '@genoffice/pptx-engine'
-import { flagString } from '../args'
+import { flagBool, flagString } from '../args'
+import { diagnoseContainer } from '../formats/diagnose'
 import { csvInfo } from '../formats/csv'
 import { pdfInfo } from '../formats/pdf'
 import { workbookSummary } from '../formats/xlsx'
@@ -15,11 +16,22 @@ const EMU_PER_INCH = 914400
 export const infoCommand: CommandDef = {
   name: 'info',
   summary: 'Print metadata and a structure summary of a document.',
-  usage: 'info <file> [--password <pw>]',
-  options: [{ name: 'password', value: 'pw', description: 'password for an encrypted PDF' }],
+  usage: 'info <file> [--password <pw>] [--diagnose]',
+  options: [
+    { name: 'password', value: 'pw', description: 'password for an encrypted PDF' },
+    {
+      name: 'diagnose',
+      description:
+        'identify the container and Office markers without returning document contents or opening protected data',
+    },
+  ],
   async run(args, ctx) {
     const path = resolveInput(args.positionals[0], ctx)
     const suffix = extension(path)
+    if (flagBool(args, 'diagnose')) {
+      const detail = diagnoseContainer(path)
+      return { summary: detail.reason, detail }
+    }
     const ext = suffix === 'ppt' && isZippedPpt(path) ? 'pptx' : suffix
     const stat = statSync(path)
     const base = { path, format: ext, size_bytes: stat.size, modified: stat.mtime.toISOString() }

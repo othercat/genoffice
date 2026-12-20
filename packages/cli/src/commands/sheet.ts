@@ -14,6 +14,7 @@ import {
   breakExternalLinks,
 } from '../formats/xlsx'
 import { checkWorkbook, SHEET_CHECKS } from '../formats/xlsx-check'
+import { readSparse } from '../formats/xlsx-sparse'
 import { runWorkbookDsl, SUPPORTED_DSL_OPS, type DslOutcome } from '../formats/xlsx-dsl'
 import { hasGatewayPayloads, type GatewayPayloads } from '../formats/xlsx-gateway-ops'
 import { readInput, resolveInput, resolveOutput } from '../fs'
@@ -46,6 +47,21 @@ export const sheetCommand: CommandDef = {
   options: [
     { name: 'sheet', value: 'name', description: 'worksheet (default: the active one)' },
     { name: 'range', value: 'A1:D20', description: 'read: cell range (default: up to 500×100)' },
+    {
+      name: 'sparse',
+      description:
+        'read stored .xlsx/.xlsm values as text and formulas by A1 ref, whole sheet or range, no recalculation. Combine with stats for full counts.',
+    },
+    {
+      name: 'page-size',
+      value: 'n',
+      description: 'sparse cells per page (default 2000, max 50000, also limited to 4 MiB)',
+    },
+    {
+      name: 'cursor',
+      value: 'token',
+      description: 'continue a sparse read with nextCursor and the same file, sheet and range',
+    },
     { name: 'cols', value: 'A,C,E:G', description: 'read: only these columns of the range' },
     {
       name: 'max-rows',
@@ -146,6 +162,37 @@ async function read(
   const path = resolveInput(file, ctx)
   const where = readWhere(flagString(args, 'where'))
   const stats = flagBool(args, 'stats')
+  const pageSize = positiveInt(flagString(args, 'page-size'), '--page-size')
+  const cursor = flagString(args, 'cursor')
+  if (flagBool(args, 'sparse')) {
+    if (
+      where ||
+      flagBool(args, 'formats') ||
+      flagString(args, 'cols') !== undefined ||
+      flagString(args, 'max-rows') !== undefined
+    )
+      throw new CliError(
+        EXIT.usage,
+        '--sparse cannot be combined with --where, --formats, --cols or --max-rows',
+        undefined,
+        { reason: 'invalid_argument' },
+      )
+    const detail = await readSparse(path, {
+      sheet: flagString(args, 'sheet'),
+      range: flagString(args, 'range'),
+      pageSize,
+      cursor,
+      stats,
+    })
+    return {
+      summary: String(detail.stats?.count ?? detail.cells?.length) + ' stored cells',
+      detail,
+    }
+  }
+  if (pageSize !== undefined || cursor !== undefined)
+    throw new CliError(EXIT.usage, '--page-size and --cursor require --sparse', undefined, {
+      reason: 'invalid_argument',
+    })
   const { rows, formulas, ...data } = await readSheet(path, {
     sheet: flagString(args, 'sheet'),
     range: flagString(args, 'range'),

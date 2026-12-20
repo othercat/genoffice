@@ -1,6 +1,7 @@
 import { convertPptToPptx, LegacyPptError } from '@genoffice/ppt2pptx'
 import { hasPptxZipHeader, openPptx } from '@genoffice/pptx-engine'
 import { CliError, EXIT } from '../result'
+import { legacyDataFork } from './macbinary'
 
 /** Preserve native presentations sent as .ppt without reserializing their parts. */
 export async function convertLegacyPpt(input: Uint8Array): Promise<{
@@ -16,7 +17,7 @@ export async function convertLegacyPpt(input: Uint8Array): Promise<{
     }
   }
   try {
-    const result = await convertPptToPptx(input)
+    const result = await convertPptToPptx(legacyDataFork(input))
     return {
       bytes: result.bytes,
       detail: { slides: result.slideCount, warnings: result.warnings },

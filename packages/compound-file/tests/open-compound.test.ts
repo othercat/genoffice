@@ -43,6 +43,18 @@ describe('the OLE2 signature', () => {
 })
 
 describe('opening an OLE2 container', () => {
+  it('uses the declared root name and preserves embedded storage paths', () => {
+    const container = CFB.utils.cfb_new()
+    CFB.utils.cfb_add(container, 'PowerPoint Document', Uint8Array.of(1))
+    CFB.utils.cfb_add(container, 'Embedded/WordDocument', Uint8Array.of(2))
+    const bytes = CFB.write(container, { type: 'buffer', root: '本地化根目录' }) as Uint8Array
+    const opened = openOle2Container(bytes, LIMITS)
+    if (!opened.ok) throw new Error('expected a readable compound file')
+    expect(opened.container.stream('PowerPoint Document')).toEqual(Uint8Array.of(1))
+    expect(opened.container.stream('WordDocument')).toBeUndefined()
+    expect(opened.container.stream('Embedded/WordDocument')).toEqual(Uint8Array.of(2))
+  })
+
   it('lists the document streams and hands back their bytes', () => {
     const bytes = buildCompound([
       ['WordDocument', new Uint8Array([1, 2, 3])],

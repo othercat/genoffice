@@ -433,7 +433,7 @@ function parseCols(spec: string): number[] {
   return [...out].sort((x, y) => x - y)
 }
 
-function parseRangeChecked(range: string): Bounds {
+export function parseRangeChecked(range: string): Bounds {
   const parts = range.split(':')
   if (parts.length > 2 || !parts[0])
     throw new CliError(EXIT.usage, `invalid range: ${range}`, undefined, {
@@ -461,6 +461,15 @@ export async function readSheet(path: string, opts: ReadOptions): Promise<SheetR
           endRow: Math.max(0, Math.min(meta.rowCount, READ_ROW_CAP) - 1),
           endColumn: Math.max(0, Math.min(meta.columnCount, READ_COL_CAP) - 1),
         }
+    const height = bounds.endRow - bounds.startRow + 1
+    const width = bounds.endColumn - bounds.startColumn + 1
+    // Bound the padded JS grid separately: the native request below is
+    // clamped to the sheet, so a wide but mostly empty window can be valid.
+    if (height * width > 1_000_000)
+      throw new CliError(EXIT.usage, 'Range exceeds the 1000000-cell grid limit.', undefined, {
+        reason: 'resource_limit',
+        suggestion: 'use a smaller range or --sparse for stored .xlsx/.xlsm cells',
+      })
     const truncated =
       !opts.range && (meta.rowCount > READ_ROW_CAP || meta.columnCount > READ_COL_CAP)
     // a range beyond the used area is simply empty, not an error; the sheet-wide
@@ -494,8 +503,6 @@ export async function readSheet(path: string, opts: ReadOptions): Promise<SheetR
       result.merges = []
       result.hyperlinks = []
     }
-    const height = bounds.endRow - bounds.startRow + 1
-    const width = bounds.endColumn - bounds.startColumn + 1
     const rows: Scalar[][] = Array.from({ length: height }, () => Array<Scalar>(width).fill(null))
     const formulas: Record<string, string> = {}
     const pending: { row: number; column: number }[] = []

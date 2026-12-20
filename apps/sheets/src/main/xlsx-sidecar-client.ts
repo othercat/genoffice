@@ -1,5 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createInterface, type Interface } from 'node:readline'
 
 import type {
   ExternalLinksResult,
@@ -48,7 +47,7 @@ interface SidecarResponse {
 
 export class XlsxSidecarClient {
   private process: ChildProcessWithoutNullStreams | null = null
-  private lines: Interface | null = null
+  private lines: { close(): void } | null = null
   private readonly pending = new Map<string, PendingRequest>()
   private stderr = ''
   /// Notified when the sidecar process dies and the NEXT request will spawn a
@@ -338,8 +337,22 @@ export class XlsxSidecarClient {
     }
     this.process = child
     this.stderr = ''
-    this.lines = createInterface({ input: child.stdout })
-    this.lines.on('line', (line) => this.handleLine(line))
+    // NDJSON frames end at LF. Node 24 readline also splits on U+2028/U+2029, both
+    // legal inside JSON strings, silently losing replies with those cells.
+    child.stdout.setEncoding('utf8')
+    const pieces: string[] = []
+    const receive = (chunk: string): void => {
+      let start = 0
+      for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', start)) {
+        pieces.push(chunk.slice(start, end))
+        this.handleLine(pieces.join(''))
+        pieces.length = 0
+        start = end + 1
+      }
+      if (start < chunk.length) pieces.push(chunk.slice(start))
+    }
+    child.stdout.on('data', receive)
+    this.lines = { close: () => child.stdout.off('data', receive) }
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
       this.stderr = `${this.stderr}${chunk}`.slice(-MAX_STDERR_LENGTH)

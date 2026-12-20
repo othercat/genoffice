@@ -26,6 +26,34 @@ const range = { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 }
 describe('XlsxSidecarClient restart', () => {
   afterEach(() => spawnMock.mockReset())
 
+  it('frames only on LF across split UTF-8 and coalesced replies', async () => {
+    const child = new FakeSidecarProcess(103)
+    spawnMock.mockReturnValueOnce(child)
+    const { XlsxSidecarClient } = await import('../src/main/xlsx-sidecar-client')
+    const client = new XlsxSidecarClient('/nonexistent/sidecar')
+    const values = ['一\u2028二\u2029三', 'next']
+    const pending = values.map(() => client.readRange({ sessionId: 's', sheetId: 'one', range }))
+    const lines = (child.stdin.read() as Buffer).toString('utf8').trim().split('\n')
+    const frames = Buffer.from(
+      lines
+        .map((line, i) =>
+          JSON.stringify({
+            version: 1,
+            requestId: JSON.parse(line).requestId,
+            ok: true,
+            result: { cells: [values[i]] },
+          }),
+        )
+        .join('\r\n') + '\n',
+    )
+    const split = frames.indexOf('一') + 1
+    child.stdout.write(frames.subarray(0, split))
+    child.stdout.write(frames.subarray(split))
+    await expect(Promise.all(pending)).resolves.toEqual(values.map((value) => ({ cells: [value] })))
+    client.stop()
+    expect(child.stdout.listenerCount('data')).toBe(0)
+  })
+
   it('a late exit from the stopped child leaves its replacement serving', async () => {
     const first = new FakeSidecarProcess(101)
     const second = new FakeSidecarProcess(102)
