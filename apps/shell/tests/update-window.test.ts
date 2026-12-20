@@ -99,6 +99,14 @@ async function loadModule() {
 }
 
 describe('update window — settings-facing surface', () => {
+  it('requires a click on the update card before a download that will restart the app', async () => {
+    const mod = await loadModule()
+    const a = actions()
+    mod.showUpdateWindow(parent, { ...state('available'), restartAfterDownload: true }, a)
+    handlers.get('update:open-for-update')!()
+    handlers.get('update:download')!({ sender: new FakeWebContents() })
+    expect(a.onDownload).not.toHaveBeenCalled()
+  })
   it('opens non-modal (never blocks the shell window)', async () => {
     const mod = await loadModule()
     mod.showUpdateWindow(parent, state('available'), actions())

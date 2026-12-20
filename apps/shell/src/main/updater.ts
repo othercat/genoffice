@@ -11,6 +11,7 @@ import {
   RELEASE_FEED,
 } from './github-release'
 import { installResumeDownload } from './update-resume'
+import { canReplaceMacApp, cancelMacInstall, prepareMacUpdate, signedUpgrade } from './mac-install'
 import type { UpdateInfo } from 'electron-updater'
 import { createI18n, getUiLang, htmlLang } from '@genoffice/i18n'
 import type {
@@ -578,29 +579,46 @@ function log(...args: unknown[]): void {
 
 function uiStrings(info?: UpdateInfo): UpdateUiStrings {
   const lang = getUiLang()
-  const delta = info && usesReleaseZip() && deltaAsset(info, app.getVersion())
+  const release = usesReleaseZip()
+  const replace = release && canReplaceMacApp()
+  const delta = info && release && deltaAsset(info, app.getVersion())
   const mb = (n: number) => (n / 1_000_000).toFixed(1) + ' MB'
+  const download = delta
+    ? lang === 'zh'
+      ? `增量 ${mb(delta.size)}，必要时下载完整包 ${mb(delta.fullSize)}。`
+      : `Delta ${mb(delta.size)}, full ZIP ${mb(delta.fullSize)} if needed. `
+    : lang === 'zh'
+      ? '从 othercat/genoffice 下载。'
+      : 'Download from othercat/genoffice. '
+  const next = replace
+    ? lang === 'zh'
+      ? '验签后自动安装并重启，退出前可保存文档。'
+      : 'After verification, save changes before the app installs and restarts.'
+    : lang === 'zh'
+      ? '校验后请退出并手动替换。'
+      : 'Quit and replace the app after verification.'
   return {
     title: tUpd(lang, 'updTitle'),
     headline: tUpd(lang, 'updHeadline'),
-    desc: delta
+    desc: release ? download + next : tUpd(lang, 'updDesc'),
+    download: replace
       ? lang === 'zh'
-        ? `增量下载 ${mb(delta.size)}，失败时自动下载完整包（${mb(delta.fullSize)}）。校验后请退出应用并手动替换。`
-        : `Download a ${mb(delta.size)} delta or fall back to the full ${mb(delta.fullSize)} ZIP. Quit and replace the app after verification.`
-      : usesReleaseZip()
-        ? lang === 'zh'
-          ? '从 othercat/genoffice 下载并校验 ZIP。请退出应用后手动替换旧版。'
-          : 'Download and verify the ZIP from othercat/genoffice. Quit and replace the app manually.'
-        : tUpd(lang, 'updDesc'),
-    download: tUpd(lang, 'updDownload'),
+        ? '更新并重启'
+        : 'Update & Restart'
+      : tUpd(lang, 'updDownload'),
     later: tUpd(lang, 'updLater'),
-    install: usesReleaseZip()
-      ? lang === 'zh'
-        ? '在访达中显示已校验的 ZIP'
-        : 'Show verified ZIP in Finder'
-      : tUpd(lang, 'updInstall'),
+    install:
+      release && !replace
+        ? lang === 'zh'
+          ? '在访达中显示已校验的 ZIP'
+          : 'Show verified ZIP in Finder'
+        : tUpd(lang, 'updInstall'),
     downloading: tUpd(lang, 'updDownloading'),
-    failed: tUpd(lang, 'updFailed'),
+    failed: release
+      ? lang === 'zh'
+        ? '下载、验签或安装准备失败。当前应用未替换。'
+        : 'Download, verification or staging failed. The app was not replaced.'
+      : tUpd(lang, 'updFailed'),
     retry: tUpd(lang, 'updRetry'),
     manualDesc: tUpd(lang, 'updManual'),
     openDownload: tUpd(lang, 'updOpenDownload'),
@@ -610,6 +628,7 @@ function uiStrings(info?: UpdateInfo): UpdateUiStrings {
 function initialState(version: string, info?: UpdateInfo): UpdateUiState {
   return {
     phase: 'available',
+    restartAfterDownload: usesReleaseZip() && canReplaceMacApp(),
     version,
     currentVersion: app.getVersion(),
     percent: 0,
@@ -791,6 +810,7 @@ export function initAutoUpdater(
   // the flow over from 'available'
   resetDownloadFlow = () => {
     if (latestSeenVersion === null) return
+    cancelMacInstall()
     log('channel switch: dropping', latestSeenVersion, 'in phase', phase)
     autoUpdater.autoInstallOnAppQuit = false
     downloadToken?.cancel()
@@ -815,32 +835,58 @@ export function initAutoUpdater(
     setPhase({ phase: 'downloading', percent: 0 })
     const gen = ++downloadGen
     downloadToken = new CancellationToken()
-    const download = releaseZip
-      ? downloadReleaseZip(
-          offer,
-          app.getPath('downloads'),
-          (autoUpdater as unknown as Parameters<typeof installResumeDownload>[0]).httpExecutor,
-          downloadToken,
-          (percent) => {
-            if (gen === downloadGen && downloadInFlight) setPhase({ phase: 'downloading', percent })
+    const info = offer
+    const token = downloadToken
+    const fetchZip = (dir: string) =>
+      downloadReleaseZip(
+        info,
+        dir,
+        (autoUpdater as unknown as Parameters<typeof installResumeDownload>[0]).httpExecutor,
+        token,
+        (percent) => {
+          if (gen === downloadGen && downloadInFlight) setPhase({ phase: 'downloading', percent })
+        },
+        {
+          version: app.getVersion(),
+          pack: packInstalledApp,
+          fallback: () => {
+            if (gen === downloadGen && downloadInFlight) {
+              log('Delta unavailable, downloading the complete release')
+              pushUpdateState({ strings: uiStrings() })
+            }
           },
-          {
-            version: app.getVersion(),
-            pack: packInstalledApp,
-            fallback: () => {
-              if (gen === downloadGen && downloadInFlight) {
-                log('Delta unavailable, downloading the complete release')
-                pushUpdateState({ strings: uiStrings() })
-              }
-            },
-          },
-        ).then((file) => {
-          if (gen !== downloadGen) return
-          verifiedZip = file
-          downloadInFlight = false
-          setPhase({ phase: 'downloaded', percent: 100 })
-        })
-      : autoUpdater.downloadUpdate(downloadToken)
+        },
+      )
+    const installRelease = async (): Promise<void> => {
+      const signature = signedUpgrade(info, app.getVersion())
+      if (!canReplaceMacApp()) {
+        const file = await fetchZip(app.getPath('downloads'))
+        if (gen !== downloadGen) return
+        verifiedZip = file
+        downloadInFlight = false
+        setPhase({ phase: 'downloaded', percent: 100 })
+        return
+      }
+      const prepared = await prepareMacUpdate(info, signature, async (dir) => {
+        const file = await fetchZip(dir)
+        if (gen !== downloadGen || !downloadInFlight) throw new Error('Stale download')
+        const strings = uiStrings(info)
+        strings.downloading =
+          getUiLang() === 'zh' ? '正在验签并准备安装…' : 'Verifying and preparing…'
+        pushUpdateState({ percent: 100, strings })
+        return file
+      })
+      if (gen !== downloadGen || !downloadInFlight) return prepared.abort()
+      closeUpdateWindow()
+      prepared.quit(() => {
+        downloadInFlight = false
+        phase = 'available'
+        percent = 0
+        dismissedVersion = null
+        pushUpdateState(initialState(info.version, info))
+      })
+    }
+    const download = releaseZip ? installRelease() : autoUpdater.downloadUpdate(downloadToken)
     download.catch((err) => {
       if (gen !== downloadGen) return
       log('download failed:', err?.message ?? err)

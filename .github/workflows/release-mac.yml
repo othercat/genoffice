@@ -31,7 +31,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Test update and preview paths
         run: |
-          npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
+          npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/mac-install.test.ts tests/window-close-guard.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
           npm run test -w @genoffice/docs -- tests/quicklook.test.ts tests/phonetic-guide.test.ts tests/story-revisions.test.ts tests/pagination-preview-revision-spots.test.ts
           npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts tests/help-sync.test.ts
   # Draft releases require push access. Keep that permission out of dependency

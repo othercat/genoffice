@@ -1,4 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
+import { cancelMacInstall } from './mac-install'
 
 import { docsQueryDirty, requestDocsClose } from '../../../docs/src/main/docs-main'
 import { requestSheetsClose, resetSheetsShuttingDown } from '../../../sheets/src/main/sheets-main'
@@ -66,6 +67,7 @@ function electronQuitTracker(): QuitTracker {
     },
     reset: () => {
       quitting = false
+      cancelMacInstall()
     },
     quit: () => app.quit(),
   }

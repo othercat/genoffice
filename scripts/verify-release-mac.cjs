@@ -13,6 +13,7 @@ const {
 const { tmpdir } = require('node:os')
 const { basename, join, resolve } = require('node:path')
 const { restoreDelta } = require('../apps/shell/src/main/release-delta.mjs')
+const { validReleaseSignature } = require('../apps/shell/src/main/release-signature.mjs')
 const assert = require('node:assert/strict')
 const { version } = require('../apps/shell/package.json')
 const dir = resolve(process.argv[2])
@@ -45,6 +46,8 @@ if (from) {
 assert.deepEqual(readdirSync(dir).sort(), assets.sort())
 assert.equal(readFileSync(join(dir, 'SHA256SUMS'), 'utf8'), checksums)
 const date = /^releaseDate: '([^']+)'$/m.exec(feed)?.[1]
+const signature = /^genofficeSignature: '([^']+)'$/m.exec(feed)?.[1]
+assert(validReleaseSignature(version, bytes.length, sha512, signature), 'Invalid update signature')
 assert.equal(new Date(date).toISOString(), date)
 assert.equal(
   feed,
@@ -56,6 +59,7 @@ files:
 path: ${name}
 sha512: ${sha512}
 releaseDate: '${date}'
+genofficeSignature: '${signature}'
 ${delta}`,
 )
 async function verify() {
@@ -88,6 +92,14 @@ async function verify() {
       ),
     )
     const res = join(app, 'Contents/Resources')
+    const helper = join(app, 'Contents/Helpers/GenOfficeUpdater')
+    accessSync(helper, constants.X_OK)
+    assert.equal(run('lipo', '-archs', helper), 'arm64')
+    run('codesign', '--verify', '--strict', helper)
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(res, 'release-key.json'), 'utf8')),
+      require('../apps/shell/src/main/release-key.json'),
+    )
     const update = readFileSync(join(res, 'app-update.yml'), 'utf8')
     assert(
       update.includes('url: https://github.com/othercat/genoffice/releases/latest/download/\n'),

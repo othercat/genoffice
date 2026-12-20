@@ -1,9 +1,13 @@
 // Run after "npm run notices && npm run build:all" on an Apple silicon Mac.
-// No signing credentials, source tree, local settings or user data are needed.
+// The release signing key stays outside the checkout and the packaged app.
 const { execFileSync: run } = require('node:child_process')
-const { createHash } = require('node:crypto')
+const { createHash, sign } = require('node:crypto')
+const { homedir } = require('node:os')
 const {
   existsSync,
+  lstatSync,
+  realpathSync,
+  copyFileSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -15,6 +19,10 @@ const { build, Platform, Arch } = require('electron-builder')
 const { signAsync } = require('@electron/osx-sign')
 const buildPreview = require('../apps/shell/quicklook/build.cjs')
 const { makeDelta } = require('../apps/shell/src/main/release-delta.mjs')
+const {
+  releaseMessage,
+  validReleaseSignature,
+} = require('../apps/shell/src/main/release-signature.mjs')
 const { version } = require('../apps/shell/package.json')
 
 async function main() {
@@ -56,6 +64,26 @@ async function main() {
     `provider: generic\nurl: ${url}\nupdaterCacheDirName: genoffice-othercat\n`,
   )
   buildPreview(app, version, 'arm64')
+  const helper = join(app, 'Contents/Helpers/GenOfficeUpdater')
+  mkdirSync(join(app, 'Contents/Helpers'), { recursive: true })
+  copyFileSync(
+    join(projectDir, 'src/main/release-key.json'),
+    join(app, 'Contents/Resources/release-key.json'),
+  )
+  run(
+    'xcrun',
+    [
+      'swiftc',
+      '-O',
+      '-target',
+      'arm64-apple-macos13.0',
+      join(projectDir, 'updater/Install.swift'),
+      '-o',
+      helper,
+    ],
+    { stdio: 'inherit' },
+  )
+  run('codesign', ['--force', '--sign', '-', helper])
   const extension = join(app, 'Contents/PlugIns/GenOfficePreview.appex')
   const entitlements = join(projectDir, 'quicklook/entitlements.plist')
   run('codesign', ['--force', '--sign', '-', '--entitlements', entitlements, extension])
@@ -87,6 +115,21 @@ async function main() {
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const sha512 = createHash('sha512').update(bytes).digest('base64')
   const size = statSync(zip).size
+  const keyFile = join(homedir(), '.config/genoffice/release/mac-arm64-ed25519.pem')
+  const keyStat = lstatSync(keyFile)
+  if (
+    !keyStat.isFile() ||
+    realpathSync(keyFile) !== keyFile ||
+    keyStat.uid !== process.getuid() ||
+    keyStat.mode & 0o077
+  )
+    throw Error('Expected a private release key owned by the current user')
+  const signature = sign(
+    null,
+    releaseMessage(version, size, sha512),
+    readFileSync(keyFile),
+  ).toString('base64')
+  if (!validReleaseSignature(version, size, sha512, signature)) throw Error('Wrong release key')
   let checksums = sha256 + '  ' + name + '\n'
   let delta = ''
   if (process.argv[3]) {
@@ -118,6 +161,7 @@ files:
 path: ${name}
 sha512: ${sha512}
 releaseDate: '${new Date().toISOString()}'
+genofficeSignature: '${signature}'
 ${delta}`,
   )
   console.log('Verified', revision, name, sha256)

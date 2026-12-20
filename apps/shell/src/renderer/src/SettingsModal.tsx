@@ -2524,8 +2524,8 @@ export function SettingsModal({
                       <label className="set-field-label">GitHub · othercat/genoffice</label>
                       <div className="set-field-desc">
                         {lang === 'zh'
-                          ? '稳定版 · 下载并校验后手动安装'
-                          : 'Stable · Verify the download and install manually'}
+                          ? '稳定版 · 安装在个人“应用程序”文件夹时，更新验签后自动重启'
+                          : 'Stable · Updates verify and restart automatically in ~/Applications'}
                       </div>
                     </div>
                     <button

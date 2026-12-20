@@ -413,6 +413,7 @@ import {
   SHELL_WINDOW_MIN_WIDTH,
 } from './window-bounds'
 import { installShellCloseGuard } from './window-close-guard'
+import { acknowledgeMacUpdate } from './mac-install'
 import {
   activateDetached,
   closeDetachedForWebContents,
@@ -4813,6 +4814,7 @@ function createShellWindow(): void {
     }
   })
 
+  win.webContents.once('did-finish-load', acknowledgeMacUpdate)
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {

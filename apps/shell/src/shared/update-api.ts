@@ -37,6 +37,8 @@ export interface UpdateUiStrings {
 
 export interface UpdateUiState {
   phase: UpdatePhase
+  /** Require the card's explicit Update & Restart button even from Settings. */
+  restartAfterDownload?: boolean
   version: string
   currentVersion: string
   /** 0-100, meaningful while downloading */

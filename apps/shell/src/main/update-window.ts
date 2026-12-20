@@ -72,7 +72,11 @@ function registerSettingsIpc(): void {
       const parent = parentWindow()
       if (parent) showUpdateWindow(parent, currentState, actions ?? dummyActions)
     }
-    if (currentState.phase === 'available' || currentState.phase === 'error') actions?.onDownload()
+    if (
+      !currentState.restartAfterDownload &&
+      (currentState.phase === 'available' || currentState.phase === 'error')
+    )
+      actions?.onDownload()
     return true
   })
 }
@@ -87,7 +91,10 @@ registerSettingsIpc()
 function registerIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
-  ipcMain.handle(UPDATE_CHANNELS.download, () => actions?.onDownload())
+  ipcMain.handle(UPDATE_CHANNELS.download, (event) => {
+    if (!updateWin || updateWin.isDestroyed() || event.sender !== updateWin.webContents) return
+    actions?.onDownload()
+  })
   ipcMain.handle(UPDATE_CHANNELS.install, () => actions?.onInstall())
   ipcMain.handle(UPDATE_CHANNELS.later, () => actions?.onLater())
   ipcMain.handle(UPDATE_CHANNELS.openDownload, () => actions?.onOpenDownload())
