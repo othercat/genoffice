@@ -1,4 +1,4 @@
-import type { UpdateUiState, UpdateWindowApi } from '../../shared/update-api'
+import type { UpdateDialogState, UpdateWindowApi } from '../../shared/update-api'
 
 // exposed by src/preload/update.ts
 const api = (window as unknown as { aiOfficeUpdate: UpdateWindowApi }).aiOfficeUpdate
@@ -15,16 +15,29 @@ const percentText = el('percent')
 const action = el('action') as HTMLButtonElement
 const later = el('later') as HTMLButtonElement
 
-let phase: UpdateUiState['phase'] = 'available'
+let phase: UpdateDialogState['phase'] = 'checking'
 
-function render(state: UpdateUiState): void {
+function render(state: UpdateDialogState): void {
   phase = state.phase
-  const s = state.strings
-
   document.documentElement.lang = state.lang
+  verCurrent.textContent = `v${state.currentVersion}`
+  el('card').classList.toggle('check', !('strings' in state))
+  el('spinner').hidden = phase !== 'checking'
+  later.hidden = phase === 'current'
+  if (!('strings' in state)) {
+    const failed = phase === 'failed' || phase === 'timeout'
+    document.title = headline.textContent = state.title
+    desc.textContent = state.message
+    desc.classList.toggle('error', failed)
+    progress.style.display = 'none'
+    action.style.display = phase === 'checking' ? 'none' : ''
+    action.textContent = failed ? state.retry : state.close
+    later.textContent = state.close
+    return
+  }
+  const s = state.strings
   document.title = s.title
   headline.textContent = s.headline
-  verCurrent.textContent = `v${state.currentVersion}`
   verNew.textContent = `v${state.version}`
   later.textContent = s.later
 
@@ -69,13 +82,24 @@ function render(state: UpdateUiState): void {
 }
 
 action.addEventListener('click', () => {
-  if (phase === 'downloaded') api.install()
+  if (phase === 'checking') return
+  if (phase === 'failed' || phase === 'timeout') api.retryCheck()
+  else if (phase === 'current') api.later()
+  else if (phase === 'downloaded') api.install()
   else if (phase === 'manual') api.openDownload()
   else api.download()
 })
 later.addEventListener('click', () => api.later())
 
-api.onState(render)
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && el('card').classList.contains('check')) api.later()
+})
+
+let receivedState = false
+api.onState((state) => {
+  receivedState = true
+  render(state)
+})
 void api.getState().then((state) => {
-  if (state) render(state)
+  if (state && !receivedState) render(state)
 })

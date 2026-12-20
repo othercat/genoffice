@@ -19,7 +19,8 @@ use roxmltree::{Document, Node};
 use crate::SidecarError;
 use crate::convert::ConvertResult;
 use crate::xlsx_package::{
-    SheetSpec, cell_reference, escape_xml, iso_serial, worksheet_document, write_package,
+    SheetSpec, cell_reference, escape_xml, iso_serial, mixed_cell_reference, worksheet_document,
+    write_package,
 };
 
 /// The namespace every SpreadsheetML element sits in. It is bound both as the
@@ -368,23 +369,6 @@ fn parse_reference(text: &str) -> Option<(u32, u32)> {
         return None;
     }
     Some((row - 1, column - 1))
-}
-
-/// `A1`, `$A1`, `A$1` or `$A$1`: each axis keeps its own lock.
-fn mixed_cell_reference(
-    row: u32,
-    row_absolute: bool,
-    column: u32,
-    column_absolute: bool,
-) -> String {
-    let plain = cell_reference(row, column);
-    let digits = plain.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-    let letters = &plain[..plain.len() - digits.len()];
-    format!(
-        "{}{letters}{}{digits}",
-        if column_absolute { "$" } else { "" },
-        if row_absolute { "$" } else { "" }
-    )
 }
 
 /// Builds the `<c>` element, or `None` when the cell holds neither a value nor

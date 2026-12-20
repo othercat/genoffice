@@ -14,6 +14,8 @@ use std::path::Path;
 use crate::escher::{self, Blip};
 use crate::xls_styles::XlsStyles;
 
+mod references;
+
 /// Per-sheet binary extras calamine does not surface.
 pub(crate) struct XlsSheetBinary {
     /// (first column, last column, width in 1/256 character units), 0-based.
@@ -36,6 +38,7 @@ pub(crate) struct XlsSheetBinary {
 }
 
 pub(crate) struct XlsBinary {
+    pub(crate) references: references::References,
     /// Pictures embedded in the workbook drawing group, in BSE order.
     pub(crate) blips: Vec<Blip>,
     /// One entry per BOUNDSHEET, in sheet order.
@@ -117,6 +120,10 @@ fn frt_payload_with_continues(data: &[u8], records: &[Record], index: usize) -> 
 
 fn walk(data: &[u8]) -> XlsBinary {
     let records = scan(data);
+    let mut references = references::References::default();
+    let biff8 = records
+        .first()
+        .is_some_and(|r| r.id == 0x0809 && payload(data, r).starts_with(&[0, 6]));
     // BOUNDSHEET entries carry each sheet's BOF position, in sheet order —
     // that is how records between one BOF and the next are attributed.
     let mut sheet_bofs: Vec<u32> = Vec::new();
@@ -155,6 +162,7 @@ fn walk(data: &[u8]) -> XlsBinary {
         }
         match current {
             None => match record.id {
+                0x01AE | 0x0017 if biff8 => references.global(record.id, payload(data, record)),
                 0x00EB => dgg.extend_from_slice(&payload_with_continues(data, &records, index)),
                 0x0031 => styles.push_font(payload(data, record)),
                 0x041E => styles.push_format(payload(data, record)),
@@ -212,6 +220,9 @@ fn walk(data: &[u8]) -> XlsBinary {
                     let col = u16::from_le_bytes([bytes[2], bytes[3]]);
                     let ixfe = u16::from_le_bytes([bytes[4], bytes[5]]);
                     sheets[sheet].cell_styles.push((row, col, ixfe));
+                    if biff8 && record.id == 0x0006 {
+                        references.formula(sheet, row, col, bytes);
+                    }
                 }
                 // MULBLANK: rw, colFirst, ixfe per column, colLast
                 0x00BE if record.len >= 8 => {
@@ -245,6 +256,7 @@ fn walk(data: &[u8]) -> XlsBinary {
 
     let blips = escher::parse_blips(&dgg);
     XlsBinary {
+        references,
         blips,
         sheets,
         styles,

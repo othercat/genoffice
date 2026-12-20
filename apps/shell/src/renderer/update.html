@@ -91,6 +91,31 @@
         color: var(--accent);
         font-weight: 600;
       }
+      .check #versions > :not(#ver-current) {
+        display: none;
+      }
+      .check #desc {
+        font-size: 15px;
+        color: var(--text);
+      }
+      #spinner {
+        width: 28px;
+        height: 28px;
+        border: 3px solid #dce6fa;
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.85s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #spinner {
+          animation: none;
+        }
+      }
       #body {
         flex: 1;
         display: flex;
@@ -179,7 +204,8 @@
         </div>
       </div>
       <div id="body">
-        <div id="desc"></div>
+        <div id="spinner" aria-hidden="true" hidden></div>
+        <div id="desc" role="status" aria-live="polite"></div>
         <div id="progress">
           <div class="track"><div class="bar" id="bar"></div></div>
           <div class="label"><span id="progress-text"></span><span id="percent"></span></div>

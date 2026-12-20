@@ -1,12 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { UpdateUiState, UpdateWindowApi } from '../shared/update-api'
+import type { UpdateDialogState, UpdateWindowApi } from '../shared/update-api'
 import { UPDATE_CHANNELS } from '../shared/update-api'
 
 const api: UpdateWindowApi = {
   async getState() {
     const result: unknown = await ipcRenderer.invoke(UPDATE_CHANNELS.getState)
-    return (result ?? null) as UpdateUiState | null
+    return (result ?? null) as UpdateDialogState | null
+  },
+  retryCheck() {
+    void ipcRenderer.invoke(UPDATE_CHANNELS.retryCheck)
   },
   download() {
     void ipcRenderer.invoke(UPDATE_CHANNELS.download)
@@ -21,7 +24,7 @@ const api: UpdateWindowApi = {
     void ipcRenderer.invoke(UPDATE_CHANNELS.openDownload)
   },
   onState(handler) {
-    const listener = (_event: IpcRendererEvent, state: UpdateUiState) => handler(state)
+    const listener = (_event: IpcRendererEvent, state: UpdateDialogState) => handler(state)
     ipcRenderer.on(UPDATE_CHANNELS.changed, listener)
     return () => ipcRenderer.removeListener(UPDATE_CHANNELS.changed, listener)
   },

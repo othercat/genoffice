@@ -153,7 +153,23 @@ pub(crate) fn cell_reference(row: u32, column: u32) -> String {
     format!("{letters}{}", row + 1)
 }
 
-/// The locked spelling, for a reference the source marked absolute. R1C1's
+/// `A1`, `$A1`, `A$1` or `$A$1`: each axis keeps its own lock.
+pub(crate) fn mixed_cell_reference(
+    row: u32,
+    row_absolute: bool,
+    column: u32,
+    column_absolute: bool,
+) -> String {
+    let plain = cell_reference(row, column);
+    let digits = plain.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let letters = &plain[..plain.len() - digits.len()];
+    format!(
+        "{}{letters}{}{digits}",
+        if column_absolute { "$" } else { "" },
+        if row_absolute { "$" } else { "" }
+    )
+}
+
 pub(crate) fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -336,4 +352,4 @@ fn workbook_rels_xml(sheet_count: usize) -> String {
 
 /// xf 1 = short date (numFmt 14), xf 2 = date+time (numFmt 22).
 pub(crate) const STYLES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>"#;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#;

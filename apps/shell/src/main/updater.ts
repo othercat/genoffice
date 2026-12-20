@@ -16,6 +16,7 @@ import type { UpdateInfo } from 'electron-updater'
 import { createI18n, getUiLang, htmlLang } from '@genoffice/i18n'
 import type {
   UpdateChannel,
+  UpdateCheckState,
   UpdatePhase,
   UpdateUiState,
   UpdateUiStrings,
@@ -26,6 +27,7 @@ import {
   isUpdateWindowOpen,
   pushUpdateState,
   setUpdateParentWindow,
+  showUpdateCheck,
   showUpdateWindow,
 } from './update-window'
 
@@ -55,6 +57,9 @@ import {
 
 const tUpd = createI18n({
   zh: {
+    updChecking: '正在检查更新…',
+    updCheckTimeout: '检查更新超时，请稍后重试。',
+    updClose: '关闭',
     updTitle: '软件更新',
     updHeadline: '发现新版本',
     updDesc: '新版本包含性能改进与问题修复，建议立即更新。',
@@ -70,6 +75,9 @@ const tUpd = createI18n({
     updOpenDownload: '前往下载页面',
   },
   en: {
+    updChecking: 'Checking for updates…',
+    updCheckTimeout: 'The update check timed out. Please try again.',
+    updClose: 'Close',
     updTitle: 'Software Update',
     updHeadline: 'A new version is available',
     updDesc:
@@ -87,6 +95,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Open Download Page',
   },
   vi: {
+    updChecking: 'Đang kiểm tra bản cập nhật…',
+    updCheckTimeout: 'Kiểm tra bản cập nhật đã hết thời gian chờ. Vui lòng thử lại.',
+    updClose: 'Đóng',
     updTitle: 'Cập nhật phần mềm',
     updHeadline: 'Đã có phiên bản mới',
     updDesc:
@@ -104,6 +115,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Mở trang tải xuống',
   },
   tr: {
+    updChecking: 'Güncellemeler denetleniyor…',
+    updCheckTimeout: 'Güncelleme denetimi zaman aşımına uğradı. Lütfen tekrar deneyin.',
+    updClose: 'Kapat',
     updTitle: 'Yazılım Güncellemesi',
     updHeadline: 'Yeni bir sürüm mevcut',
     updDesc:
@@ -121,6 +135,9 @@ const tUpd = createI18n({
     updOpenDownload: 'İndirme Sayfasını Aç',
   },
   hu: {
+    updChecking: 'Frissítések keresése…',
+    updCheckTimeout: 'A frissítéskeresés túllépte az időkorlátot. Próbáld újra.',
+    updClose: 'Bezárás',
     updTitle: 'Szoftverfrissítés',
     updHeadline: 'Új verzió érhető el',
     updDesc:
@@ -139,6 +156,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Letöltési oldal megnyitása',
   },
   ja: {
+    updChecking: 'アップデートを確認中…',
+    updCheckTimeout: '確認がタイムアウトしました。もう一度お試しください。',
+    updClose: '閉じる',
     updTitle: 'ソフトウェアアップデート',
     updHeadline: '新しいバージョンがあります',
     updDesc:
@@ -156,6 +176,9 @@ const tUpd = createI18n({
     updOpenDownload: 'ダウンロードページを開く',
   },
   ko: {
+    updChecking: '업데이트 확인 중…',
+    updCheckTimeout: '업데이트 확인 시간이 초과되었습니다. 다시 시도하세요.',
+    updClose: '닫기',
     updTitle: '소프트웨어 업데이트',
     updHeadline: '새 버전이 있습니다',
     updDesc:
@@ -173,6 +196,9 @@ const tUpd = createI18n({
     updOpenDownload: '다운로드 페이지 열기',
   },
   fr: {
+    updChecking: 'Recherche de mises à jour…',
+    updCheckTimeout: 'Le délai de vérification a expiré. Veuillez réessayer.',
+    updClose: 'Fermer',
     updTitle: 'Mise à jour logicielle',
     updHeadline: 'Une nouvelle version est disponible',
     updDesc:
@@ -191,6 +217,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Ouvrir la page de téléchargement',
   },
   de: {
+    updChecking: 'Suche nach Updates…',
+    updCheckTimeout: 'Zeitüberschreitung bei der Update-Suche. Bitte erneut versuchen.',
+    updClose: 'Schließen',
     updTitle: 'Softwareaktualisierung',
     updHeadline: 'Eine neue Version ist verfügbar',
     updDesc:
@@ -210,6 +239,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Download-Seite öffnen',
   },
   es: {
+    updChecking: 'Buscando actualizaciones…',
+    updCheckTimeout: 'Se agotó el tiempo de espera. Vuelve a intentarlo.',
+    updClose: 'Cerrar',
     updTitle: 'Actualización de software',
     updHeadline: 'Hay una nueva versión disponible',
     updDesc:
@@ -227,6 +259,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Abrir página de descargas',
   },
   th: {
+    updChecking: 'กำลังตรวจสอบการอัปเดต…',
+    updCheckTimeout: 'หมดเวลาตรวจสอบการอัปเดต โปรดลองอีกครั้ง',
+    updClose: 'ปิด',
     updTitle: 'อัปเดตซอฟต์แวร์',
     updHeadline: 'มีเวอร์ชันใหม่พร้อมใช้งาน',
     updDesc: 'การอัปเดตนี้มีการปรับปรุงประสิทธิภาพและแก้ไขข้อบกพร่อง แนะนำให้อัปเดตทันที',
@@ -243,6 +278,9 @@ const tUpd = createI18n({
     updOpenDownload: 'เปิดหน้าดาวน์โหลด',
   },
   id: {
+    updChecking: 'Memeriksa pembaruan…',
+    updCheckTimeout: 'Waktu pemeriksaan habis. Silakan coba lagi.',
+    updClose: 'Tutup',
     updTitle: 'Pembaruan Perangkat Lunak',
     updHeadline: 'Versi baru tersedia',
     updDesc:
@@ -260,6 +298,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Buka Halaman Unduhan',
   },
   ru: {
+    updChecking: 'Проверка обновлений…',
+    updCheckTimeout: 'Время ожидания истекло. Повторите попытку.',
+    updClose: 'Закрыть',
     updTitle: 'Обновление программы',
     updHeadline: 'Доступна новая версия',
     updDesc:
@@ -277,6 +318,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Открыть страницу загрузки',
   },
   ar: {
+    updChecking: 'جارٍ البحث عن تحديثات…',
+    updCheckTimeout: 'انتهت مهلة البحث عن تحديثات. يرجى المحاولة مرة أخرى.',
+    updClose: 'إغلاق',
     updTitle: 'تحديث البرنامج',
     updHeadline: 'يتوفر إصدار جديد',
     updDesc: 'يتضمن هذا التحديث تحسينات في الأداء وإصلاحات للأخطاء. نوصي بالتحديث الآن.',
@@ -292,6 +336,9 @@ const tUpd = createI18n({
     updOpenDownload: 'فتح صفحة التنزيل',
   },
   pt: {
+    updChecking: 'Procurando atualizações…',
+    updCheckTimeout: 'O tempo para verificar atualizações expirou. Tente novamente.',
+    updClose: 'Fechar',
     updTitle: 'Atualização de Software',
     updHeadline: 'Uma nova versão está disponível',
     updDesc:
@@ -309,6 +356,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Abrir página de download',
   },
   it: {
+    updChecking: 'Verifica aggiornamenti…',
+    updCheckTimeout: 'Tempo di verifica scaduto. Riprova.',
+    updClose: 'Chiudi',
     updTitle: 'Aggiornamento software',
     updHeadline: 'È disponibile una nuova versione',
     updDesc:
@@ -326,6 +376,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Apri pagina di download',
   },
   pl: {
+    updChecking: 'Sprawdzanie aktualizacji…',
+    updCheckTimeout: 'Przekroczono czas sprawdzania aktualizacji. Spróbuj ponownie.',
+    updClose: 'Zamknij',
     updTitle: 'Aktualizacja oprogramowania',
     updHeadline: 'Dostępna jest nowa wersja',
     updDesc:
@@ -343,6 +396,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Otwórz stronę pobierania',
   },
   cs: {
+    updChecking: 'Vyhledávání aktualizací…',
+    updCheckTimeout: 'Vypršel čas pro kontrolu aktualizací. Zkuste to znovu.',
+    updClose: 'Zavřít',
     updTitle: 'Aktualizace softwaru',
     updHeadline: 'Je k dispozici nová verze',
     updDesc:
@@ -360,6 +416,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Otevřít stránku pro stažení',
   },
   nl: {
+    updChecking: 'Zoeken naar updates…',
+    updCheckTimeout: 'De controle op updates duurde te lang. Probeer het opnieuw.',
+    updClose: 'Sluiten',
     updTitle: 'Software-update',
     updHeadline: 'Er is een nieuwe versie beschikbaar',
     updDesc:
@@ -378,6 +437,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Downloadpagina openen',
   },
   ms: {
+    updChecking: 'Menyemak kemas kini…',
+    updCheckTimeout: 'Semakan kemas kini tamat masa. Sila cuba lagi.',
+    updClose: 'Tutup',
     updTitle: 'Kemas Kini Perisian',
     updHeadline: 'Versi baharu tersedia',
     updDesc:
@@ -395,6 +457,9 @@ const tUpd = createI18n({
     updOpenDownload: 'Buka Halaman Muat Turun',
   },
   he: {
+    updChecking: 'מחפש עדכונים…',
+    updCheckTimeout: 'תם הזמן הקצוב לבדיקת עדכונים. נסו שוב.',
+    updClose: 'סגירה',
     updTitle: 'עדכון תוכנה',
     updHeadline: 'גרסה חדשה זמינה',
     updDesc: 'עדכון זה כולל שיפורי ביצועים ותיקוני באגים. מומלץ לעדכן עכשיו.',
@@ -410,6 +475,9 @@ const tUpd = createI18n({
     updOpenDownload: 'פתח את דף ההורדות',
   },
   hi: {
+    updChecking: 'अपडेट की जाँच हो रही है…',
+    updCheckTimeout: 'अपडेट की जाँच का समय समाप्त हो गया। फिर कोशिश करें।',
+    updClose: 'बंद करें',
     updTitle: 'सॉफ़्टवेयर अपडेट',
     updHeadline: 'नया संस्करण उपलब्ध है',
     updDesc:
@@ -427,6 +495,9 @@ const tUpd = createI18n({
     updOpenDownload: 'डाउनलोड पृष्ठ खोलें',
   },
   'zh-TW': {
+    updChecking: '正在檢查更新…',
+    updCheckTimeout: '檢查更新逾時，請稍後重試。',
+    updClose: '關閉',
     updTitle: '軟體更新',
     updHeadline: '發現新版本',
     updDesc: '新版本包含效能改進與問題修復，建議立即更新。',
@@ -445,6 +516,7 @@ const tUpd = createI18n({
 
 const FIRST_CHECK_DELAY_MS = 15_000
 const RECHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+const MANUAL_CHECK_TIMEOUT_MS = 15_000
 
 // After this many failed download/apply attempts for the same version the
 // dialog stops offering "retry" and guides the user to a manual download
@@ -555,6 +627,8 @@ let dismissedVersion: string | null = null
 // exercisable in dev runs too
 let fakeShowAgain: (() => void) | null = null
 let manualCheckInFlight = false
+let resumeDownloadWindow: (() => boolean) | null = null
+let metadataRequest: CancellationToken | null = null
 // set by initAutoUpdater; drops the download state of the channel being left
 let resetDownloadFlow: (() => void) | null = null
 
@@ -650,15 +724,59 @@ export function applyUpdateChannel(channel: UpdateChannel): void {
   autoUpdater.checkForUpdates().catch((err) => log('check failed:', err?.message ?? err))
 }
 
-/** User-triggered check (Help > Check for Updates… / the About dialog button).
- * Unlike the silent launch/periodic checks, every outcome gets explicit
- * feedback: an available update opens the standard update window (even a
- * version dismissed with "later" this session — the user just asked for it),
- * up-to-date and failure each get a dialog, and installs with no self-update
- * mechanism (dev runs, an unpacked or rpm/flatpak Linux install) are pointed
- * at the download page instead of being told they're current. */
+// electron-updater shares one check promise until the metadata request settles.
+// Cancelling that request on timeout lets a retry actually reach the server.
+// Its download() and downloadToBuffer() transports have independent lifetimes.
+function trackMetadataRequest(): void {
+  type MetadataExecutor = {
+    request(options: unknown, token?: CancellationToken, data?: unknown): Promise<string | null>
+  }
+  const executor = (autoUpdater as unknown as { httpExecutor?: MetadataExecutor }).httpExecutor
+  if (typeof executor?.request !== 'function') return
+  const request = executor.request.bind(executor)
+  executor.request = async (options, parent, data) => {
+    const token = new CancellationToken(parent)
+    metadataRequest = token
+    try {
+      const response = await request(options, token, data)
+      if (token.cancelled) throw new Error('Update check cancelled')
+      return response
+    } finally {
+      if (metadataRequest === token) metadataRequest = null
+      token.dispose()
+    }
+  }
+}
+
+function checkFeedback(phase: UpdateCheckState['phase']): void {
+  const lang = getUiLang()
+  const version = app.getVersion()
+  const messages = {
+    checking: 'updChecking',
+    current: 'updUpToDate',
+    timeout: 'updCheckTimeout',
+    failed: 'updCheckFailed',
+  } as const
+  showUpdateCheck(
+    {
+      phase,
+      currentVersion: version,
+      lang: htmlLang(lang),
+      title: tUpd(lang, 'updTitle'),
+      message: tUpd(lang, messages[phase], { version }),
+      retry: tUpd(lang, 'updRetry'),
+      close: tUpd(lang, 'updClose'),
+    },
+    () => void checkForUpdatesNow(),
+  )
+}
+
+/** Help, About and Settings share a single, immediately visible manual check. */
 export async function checkForUpdatesNow(): Promise<void> {
-  if (manualCheckInFlight) return
+  if (manualCheckInFlight) {
+    if (updaterActive) checkFeedback('checking')
+    return
+  }
   manualCheckInFlight = true
   try {
     const lang = getUiLang()
@@ -678,36 +796,33 @@ export async function checkForUpdatesNow(): Promise<void> {
       if (response === 1) void shell.openExternal(DOWNLOAD_PAGE_URL)
       return
     }
+    if (resumeDownloadWindow?.()) return
     dismissedVersion = null
     // the user asked for it: the card, not a quiet download
     quietCheck = false
-    let result
+    checkFeedback('checking')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Error('Update check timed out')
     try {
-      result = await autoUpdater.checkForUpdates()
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(timeout)
+          metadataRequest?.cancel()
+        }, MANUAL_CHECK_TIMEOUT_MS)
+      })
+      const result = await Promise.race([autoUpdater.checkForUpdates(), deadline])
       if (result === null) throw new Error('Update check was skipped')
+      // An available update has already replaced the checking view.
+      if (!result.isUpdateAvailable) checkFeedback('current')
     } catch (err) {
       log('manual check failed:', (err as Error)?.message ?? err)
-      await dialog.showMessageBox({
-        type: 'warning',
-        title: tUpd(lang, 'updTitle'),
-        message: tUpd(lang, 'updCheckFailed'),
-        buttons: ['OK'],
-        defaultId: 0,
-        cancelId: 0,
-      })
-      return
+      const code = (err as NodeJS.ErrnoException)?.code
+      checkFeedback(
+        err === timeout || code === 'ETIMEDOUT' || code === 'ERR_TIMED_OUT' ? 'timeout' : 'failed',
+      )
+    } finally {
+      clearTimeout(timer)
     }
-    // an available update already opened the update window via the
-    // 'update-available' handler; only "nothing new" needs a dialog here
-    if (result.isUpdateAvailable) return
-    await dialog.showMessageBox({
-      type: 'info',
-      title: tUpd(lang, 'updTitle'),
-      message: tUpd(lang, 'updUpToDate', { version: app.getVersion() }),
-      buttons: ['OK'],
-      defaultId: 0,
-      cancelId: 0,
-    })
   } finally {
     manualCheckInFlight = false
   }
@@ -770,6 +885,7 @@ export function initAutoUpdater(
   // The fork handles ZIP deltas itself. Do not also request Squirrel blockmaps.
   autoUpdater.disableDifferentialDownload = true
   installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
+  trackMetadataRequest()
 
   let latestSeenVersion: string | null = null
   // CDN installer link for latestSeenVersion (channel/track/arch-correct);
@@ -916,6 +1032,16 @@ export function initAutoUpdater(
     },
   }
 
+  resumeDownloadWindow = () => {
+    if (!offer || (!downloadInFlight && phase !== 'downloaded')) return false
+    showUpdateWindow(
+      getWindow(),
+      { ...initialState(offer.version, offer), phase, percent },
+      actions,
+    )
+    return true
+  }
+
   autoUpdater.on('error', (err) => {
     // network failures during background checks are expected; only surface
     // when the user is watching a download
@@ -988,7 +1114,7 @@ export function initAutoUpdater(
 
   const check = (): void => {
     // turned off: only an explicit check (Help › Check for Updates…, a channel switch) asks the feed
-    if (!autoCheckEnabled()) return
+    if (manualCheckInFlight || !autoCheckEnabled()) return
     // a background check is quiet: the package downloads in the background and
     // the app installs it when it quits (genoffice#2389)
     quietCheck = true

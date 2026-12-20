@@ -8,6 +8,7 @@ export const UPDATE_CHANNELS = {
   install: 'update:install',
   later: 'update:later',
   openDownload: 'update:open-download',
+  retryCheck: 'update:retry-check',
   changed: 'update:changed',
   /** pushed to the shell window so Settings → About can offer the update */
   stateChanged: 'update:state-changed',
@@ -48,6 +49,19 @@ export interface UpdateUiState {
   strings: UpdateUiStrings
 }
 
+/** Transient manual checks never represent an installable Settings offer. */
+export interface UpdateCheckState {
+  phase: 'checking' | 'current' | 'timeout' | 'failed'
+  currentVersion: string
+  lang: string
+  title: string
+  message: string
+  retry: string
+  close: string
+}
+
+export type UpdateDialogState = UpdateUiState | UpdateCheckState
+
 /** Settings → About reads the update state and re-opens the dialog on demand */
 export interface UpdateSettingsApi {
   getUpdateState(): Promise<UpdateUiState | null>
@@ -57,12 +71,13 @@ export interface UpdateSettingsApi {
 }
 
 export interface UpdateWindowApi {
-  getState(): Promise<UpdateUiState | null>
+  getState(): Promise<UpdateDialogState | null>
+  retryCheck(): void
   download(): void
   install(): void
   later(): void
   openDownload(): void
-  onState(handler: (state: UpdateUiState) => void): () => void
+  onState(handler: (state: UpdateDialogState) => void): () => void
 }
 
 /** user-selectable update channel; 'stable' maps to the latest.yml feed, 'beta' to beta.yml */

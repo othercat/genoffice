@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UpdateUiState } from '../src/shared/update-api'
+import type { UpdateCheckState, UpdateUiState } from '../src/shared/update-api'
 
 /**
  * Main-process auto-updater flow (src/main/updater.ts): manual-download policy
@@ -50,15 +50,18 @@ const downloadUpdate = vi.fn<(token?: FakeCancellationToken) => Promise<unknown>
 )
 class FakeCancellationToken {
   cancelled = false
+  dispose(): void {}
   cancel(): void {
     this.cancelled = true
   }
 }
 const quitAndInstall = vi.fn()
+const metadata = { request: vi.fn() }
 
 vi.mock('electron-updater', () => ({
   CancellationToken: FakeCancellationToken,
   autoUpdater: {
+    httpExecutor: metadata,
     on: (event: string, listener: Listener) => {
       updaterState.listeners.set(event, listener)
     },
@@ -101,10 +104,12 @@ interface UpdateActions {
 
 const showUpdateWindow =
   vi.fn<(parent: unknown, state: UpdateUiState, actions: UpdateActions) => void>()
+const showUpdateCheck = vi.fn<(state: UpdateCheckState, retry: () => void) => void>()
 const pushUpdateState = vi.fn<(patch: Partial<UpdateUiState>) => void>()
 const closeUpdateWindow = vi.fn()
 
 vi.mock('../src/main/update-window', () => ({
+  showUpdateCheck: (...args: [UpdateCheckState, () => void]) => showUpdateCheck(...args),
   showUpdateWindow: (...args: [unknown, UpdateUiState, UpdateActions]) => showUpdateWindow(...args),
   pushUpdateState: (patch: Partial<UpdateUiState>) => pushUpdateState(patch),
   closeUpdateWindow: () => closeUpdateWindow(),
@@ -154,7 +159,9 @@ beforeEach(() => {
   updaterState.disableDifferentialDownload = false
   updaterState.channel = null
   updaterState.allowDowngrade = false
-  checkForUpdates.mockClear()
+  checkForUpdates.mockReset().mockResolvedValue(null)
+  metadata.request = vi.fn()
+  showUpdateCheck.mockClear()
   downloadUpdate.mockReset()
   downloadUpdate.mockImplementation(() => Promise.resolve([]))
   quitAndInstall.mockClear()
@@ -230,7 +237,7 @@ describe('initAutoUpdater', () => {
     vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS + RECHECK_INTERVAL_MS)
     expect(checkForUpdates).not.toHaveBeenCalled()
     // an explicit Help › Check for Updates… still asks the feed
-    void checkForUpdatesNow()
+    await checkForUpdatesNow()
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
     auto = true
     vi.advanceTimersByTime(RECHECK_INTERVAL_MS)
@@ -532,7 +539,8 @@ describe('quiet background updates (genoffice#2389)', () => {
     void checkForUpdatesNow()
     await flushAsync()
 
-    expect(showMessageBox).toHaveBeenCalled()
+    expect(showUpdateCheck.mock.calls.at(-1)![0].phase).toBe('failed')
+    expect(showMessageBox).not.toHaveBeenCalled()
     expect(showUpdateWindow).not.toHaveBeenCalled()
   })
 
@@ -808,9 +816,9 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
 
     await checkForUpdatesNow()
 
-    expect(showMessageBox).toHaveBeenCalledTimes(1)
-    expect(lastDialogOpts().type).toBe('info')
-    expect(lastDialogOpts().message).toContain('0.1.0')
+    expect(showUpdateCheck.mock.calls.map(([s]) => s.phase)).toEqual(['checking', 'current'])
+    expect(showUpdateCheck.mock.calls.at(-1)![0].message).toContain('0.1.0')
+    expect(showMessageBox).not.toHaveBeenCalled()
     expect(showUpdateWindow).not.toHaveBeenCalled()
   })
 
@@ -819,12 +827,12 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
     initAutoUpdater(() => null)
     checkForUpdates.mockImplementation(() => Promise.resolve(null))
     await checkForUpdatesNow()
-    expect(lastDialogOpts().type).toBe('warning')
+    expect(showUpdateCheck.mock.calls.at(-1)![0].phase).toBe('failed')
     expect(showUpdateWindow).not.toHaveBeenCalled()
     expect(downloadUpdate).not.toHaveBeenCalled()
   })
 
-  it('ignores duplicate clicks while checking and allows a retry afterwards', async () => {
+  it('shows immediate feedback, re-focuses on duplicate clicks and allows a retry afterwards', async () => {
     const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
     initAutoUpdater(() => null)
     let resolveCheck!: (value: null) => void
@@ -835,7 +843,9 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
         }),
     )
     const pending = checkForUpdatesNow()
+    expect(showUpdateCheck.mock.calls[0]![0].message).toBe('正在检查更新…')
     await checkForUpdatesNow()
+    expect(showUpdateCheck.mock.calls.map(([s]) => s.phase)).toEqual(['checking', 'checking'])
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
     expect(showMessageBox).not.toHaveBeenCalled()
     resolveCheck(null)
@@ -843,6 +853,59 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
     await checkForUpdatesNow()
     expect(checkForUpdates).toHaveBeenCalledTimes(2)
     expect(downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('cancels stalled metadata after 15s, retries and ignores a late response', async () => {
+    let token!: FakeCancellationToken
+    let finish!: (value: string) => void
+    metadata.request.mockImplementationOnce((_options, t) => {
+      token = t
+      return new Promise<string>((resolve) => {
+        finish = resolve
+      })
+    })
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(() => null)
+    checkForUpdates.mockImplementationOnce(async () => {
+      await metadata.request({})
+      updaterState.listeners.get('update-available')!({ version: '1.0.0' })
+      return { isUpdateAvailable: true } as never
+    })
+    const pending = checkForUpdatesNow()
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(token.cancelled).toBe(false)
+    expect(showUpdateCheck.mock.calls.at(-1)![0].phase).toBe('checking')
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+    expect(token.cancelled).toBe(true)
+    const [status, retry] = showUpdateCheck.mock.calls.at(-1)!
+    expect(status.phase).toBe('timeout')
+    expect(status.message).toContain('超时')
+    checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: false } as never)
+    retry()
+    await flushAsync()
+    finish('late')
+    await flushAsync()
+    expect(checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(showUpdateCheck.mock.calls.map(([s]) => s.phase)).toEqual([
+      'checking',
+      'timeout',
+      'checking',
+      'current',
+    ])
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not display manual feedback for a quiet failed startup check', async () => {
+    const { initAutoUpdater } = await loadUpdater()
+    checkForUpdates.mockRejectedValueOnce(new Error('offline'))
+    initAutoUpdater(() => null)
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(checkForUpdates).toHaveBeenCalledOnce()
+    expect(showUpdateCheck).not.toHaveBeenCalled()
+    expect(showMessageBox).not.toHaveBeenCalled()
   })
 
   it('re-offers a version the user dismissed with "later" this session', async () => {
@@ -969,15 +1032,22 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
     expect(lastShownState().percent).toBe(0)
   })
 
-  it('shows the failure dialog when the check itself fails', async () => {
+  it('offers retry on network failure without starting a download', async () => {
     const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
     initAutoUpdater(() => null)
     checkForUpdates.mockImplementation(() => Promise.reject(new Error('offline')))
 
     await checkForUpdatesNow()
 
-    expect(showMessageBox).toHaveBeenCalledTimes(1)
-    expect(lastDialogOpts().type).toBe('warning')
+    const [status, retry] = showUpdateCheck.mock.calls.at(-1)!
+    expect(status.phase).toBe('failed')
+    expect(status.message).toContain('无法检查更新')
+    checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: false } as never)
+    retry()
+    await flushAsync()
+    expect(showUpdateCheck.mock.calls.at(-1)![0].phase).toBe('current')
+    expect(downloadUpdate).not.toHaveBeenCalled()
+    expect(showMessageBox).not.toHaveBeenCalled()
     expect(showUpdateWindow).not.toHaveBeenCalled()
   })
 
@@ -1125,10 +1195,8 @@ describe('linux deb self-update (genoffice#2325)', () => {
     await checkForUpdatesNow()
 
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
-    expect(showMessageBox).toHaveBeenCalledTimes(1)
-    // "You're up to date", not the "Automatic update failed…" dialog
-    const opts = showMessageBox.mock.calls.at(-1)![0] as { message: string }
-    expect(opts.message).not.toContain('Automatic update failed')
+    expect(showUpdateCheck.mock.calls.at(-1)![0].phase).toBe('current')
+    expect(showMessageBox).not.toHaveBeenCalled()
     expect(showUpdateWindow).not.toHaveBeenCalled()
   })
 

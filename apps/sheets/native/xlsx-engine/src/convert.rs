@@ -122,10 +122,11 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
                 let Some(translated) = crate::odf::translate_formula(formula) else {
                     continue;
                 };
-                formula_map.insert(
-                    (start_row + row as u32, start_col + column as u32),
-                    translated,
-                );
+                let position = (start_row + row as u32, start_col + column as u32);
+                let corrected = binary
+                    .as_ref()
+                    .and_then(|b| b.references.correct(index, position, &names, &translated));
+                formula_map.insert(position, corrected.unwrap_or(translated));
             }
         }
         let sheet_binary = binary.as_ref().and_then(|b| b.sheets.get(index));
@@ -549,6 +550,12 @@ fn cell_xml(
             }
             format!(r#"<c {head}>{formula_xml}</c>"#)
         }
+        // A formula result is a cached string, even when its length is zero.
+        // An inline string has no <v> and would look like a missing cache.
+        Data::String(text) if formula.is_some() => format!(
+            r#"<c {head} t="str">{formula_xml}<v>{}</v></c>"#,
+            escape_xml(text),
+        ),
         Data::String(text) => format!(
             r#"<c {head} t="inlineStr">{formula_xml}<is><t xml:space="preserve">{}</t></is></c>"#,
             escape_xml(text),
@@ -613,6 +620,62 @@ mod tests {
         let mut content = Vec::new();
         entry.read_to_end(&mut content).unwrap();
         content
+    }
+
+    #[test]
+    fn imports_biff8_cross_sheet_formulas_and_cached_results() {
+        // Synthetic BIFF8. XTI zero points to the second sheet, not the first.
+        let source = Path::new("tests/fixtures/cross-sheet-references.xls");
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("converted.xlsx");
+        convert_to_xlsx(source, &target).unwrap();
+        let xml = read_entry(&target, "xl/worksheets/sheet1.xml");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let formulas: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "f")
+            .map(|n| n.text().unwrap())
+            .collect();
+        assert_eq!(
+            formulas,
+            [
+                r#"IF('O''Brien 数据'!B1+'O''Brien 数据'!$E1=0,"",'O''Brien 数据'!B1+'O''Brien 数据'!$E1)"#,
+                "SUM('O''Brien 数据'!B2:E$2)",
+                "'O''Brien 数据'!$IV$3",
+                "'O''Brien 数据'!IV$3",
+                "C1",
+                "'O''Brien 数据'!AA3",
+                r#"IF('O''Brien 数据'!B2+'O''Brien 数据'!$E2=0,"",'O''Brien 数据'!B2+'O''Brien 数据'!$E2)"#,
+            ]
+        );
+        assert!(xml.contains(r#"r="A1" t="str"><f>"#));
+        assert!(xml.contains("</f><v></v></c>"));
+        assert!(xml.contains("</f><v>8</v></c>"));
+
+        // Change a source value so a stale stored cache cannot pass the test.
+        use crate::recalc::{RecalcCache, RecalcEdit, RecalcRead, recalc_cells};
+        let result = recalc_cells(
+            &mut RecalcCache::new(),
+            &target,
+            &[RecalcEdit {
+                sheet: "O'Brien 数据".into(),
+                row: 0,
+                column: 1,
+                input: "11".into(),
+            }],
+            &[RecalcRead {
+                sheet: "Summary".into(),
+                range: crate::CellRange {
+                    start_row: 0,
+                    start_column: 0,
+                    end_row: 0,
+                    end_column: 1,
+                },
+            }],
+        )
+        .unwrap();
+        assert_eq!(result.cells[0].formatted, "11");
+        assert_eq!(result.cells[1].formatted, "8");
     }
 
     #[test]

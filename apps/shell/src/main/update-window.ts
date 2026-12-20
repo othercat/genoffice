@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
-import type { UpdateUiState } from '../shared/update-api'
+import type { UpdateCheckState, UpdateDialogState, UpdateUiState } from '../shared/update-api'
 import { UPDATE_CHANNELS } from '../shared/update-api'
 
 /**
@@ -23,14 +23,13 @@ interface UpdateActions {
 
 let updateWin: BrowserWindow | null = null
 let currentState: UpdateUiState | null = null
+let checkState: UpdateCheckState | null = null
+let retryCheck: (() => void) | null = null
 let actions: UpdateActions | null = null
 let ipcRegistered = false
 let parentGetter: () => BrowserWindow | null = () => null
 /** fallback when no getter was registered (tests, direct callers) */
 let lastParent: BrowserWindow | null = null
-// distinguishes programmatic close (install/quit) from the user closing the
-// window some other way (Alt+F4…), which counts as "later"
-let closingProgrammatically = false
 
 /** The shell window is recreated on macOS after close, so it is resolved per call, never cached. */
 export function setUpdateParentWindow(getter: () => BrowserWindow | null): void {
@@ -58,14 +57,18 @@ function broadcastState(): void {
  * main-process start, long before any renderer exists.
  */
 function registerSettingsIpc(): void {
-  ipcMain.handle(UPDATE_CHANNELS.getState, () => currentState)
+  ipcMain.handle(UPDATE_CHANNELS.getState, (event) =>
+    checkState && event.sender === updateWin?.webContents ? checkState : currentState,
+  )
   // Settings → About "update to vX": surface the dialog again (it may have
   // been minimized) and, when nothing has started yet, start the download.
   // Returns false while no update is known — the settings button stays
   // hidden in that state, so callers treat it as a no-op.
   ipcMain.handle(UPDATE_CHANNELS.openForUpdate, (): boolean => {
     if (!currentState) return false
-    if (updateWin && !updateWin.isDestroyed()) {
+    if (checkState) {
+      showUpdateWindow(parentWindow(), currentState, actions ?? dummyActions)
+    } else if (updateWin && !updateWin.isDestroyed()) {
       updateWin.show()
       updateWin.focus()
     } else {
@@ -91,13 +94,31 @@ registerSettingsIpc()
 function registerIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
+  ipcMain.handle(UPDATE_CHANNELS.retryCheck, (event) => {
+    if (event.sender !== updateWin?.webContents) return
+    if (checkState?.phase === 'timeout' || checkState?.phase === 'failed') retryCheck?.()
+  })
   ipcMain.handle(UPDATE_CHANNELS.download, (event) => {
-    if (!updateWin || updateWin.isDestroyed() || event.sender !== updateWin.webContents) return
+    if (
+      checkState ||
+      !updateWin ||
+      updateWin.isDestroyed() ||
+      event.sender !== updateWin.webContents
+    )
+      return
     actions?.onDownload()
   })
-  ipcMain.handle(UPDATE_CHANNELS.install, () => actions?.onInstall())
-  ipcMain.handle(UPDATE_CHANNELS.later, () => actions?.onLater())
-  ipcMain.handle(UPDATE_CHANNELS.openDownload, () => actions?.onOpenDownload())
+  ipcMain.handle(UPDATE_CHANNELS.install, (event) => {
+    if (!checkState && event.sender === updateWin?.webContents) actions?.onInstall()
+  })
+  ipcMain.handle(UPDATE_CHANNELS.later, (event) => {
+    if (event.sender !== updateWin?.webContents) return
+    if (checkState) closeUpdateWindow()
+    else actions?.onLater()
+  })
+  ipcMain.handle(UPDATE_CHANNELS.openDownload, (event) => {
+    if (!checkState && event.sender === updateWin?.webContents) actions?.onOpenDownload()
+  })
 }
 
 /** keeps the handler total when actions are missing (cannot happen today) */
@@ -113,21 +134,37 @@ export function currentUpdateUiState(): UpdateUiState | null {
   return currentState
 }
 
+/** Keep a manual check separate from the offer and download progress in Settings. */
+export function showUpdateCheck(state: UpdateCheckState, retry: () => void): void {
+  // Closing the check or receiving an offer supersedes a pending result.
+  if (state.phase !== 'checking' && !checkState) return
+  checkState = state
+  retryCheck = retry
+  presentWindow(parentWindow(), state)
+}
+
 export function showUpdateWindow(
   parent: BrowserWindow | null,
   state: UpdateUiState,
   windowActions: UpdateActions,
 ): void {
+  checkState = null
+  retryCheck = null
   currentState = state
   actions = windowActions
   if (parent && !parent.isDestroyed()) lastParent = parent
-  registerIpc()
   broadcastState()
+  presentWindow(parent, state)
+}
 
+function presentWindow(parent: BrowserWindow | null, state: UpdateDialogState): void {
+  registerIpc()
   if (updateWin && !updateWin.isDestroyed()) {
-    updateWin.webContents.send(UPDATE_CHANNELS.changed, currentState)
-    updateWin.show()
-    updateWin.focus()
+    updateWin.webContents.send(UPDATE_CHANNELS.changed, state)
+    if (!checkState || checkState.phase === 'checking') {
+      updateWin.show()
+      updateWin.focus()
+    }
     return
   }
 
@@ -143,7 +180,7 @@ export function showUpdateWindow(
     maximizable: false,
     fullscreenable: false,
     show: false,
-    title: state.strings.title,
+    title: 'strings' in state ? state.strings.title : state.title,
     webPreferences: {
       preload: join(__dirname, '../preload/update.js'),
       contextIsolation: true,
@@ -153,11 +190,16 @@ export function showUpdateWindow(
   })
   updateWin = win
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    if (win === updateWin && !win.isDestroyed()) win.show()
+  })
   win.on('closed', () => {
+    // A programmatic close may already have been followed by a new window.
+    if (win !== updateWin) return
     updateWin = null
-    if (!closingProgrammatically) actions?.onLater()
-    closingProgrammatically = false
+    if (!checkState) actions?.onLater()
+    checkState = null
+    retryCheck = null
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -168,13 +210,13 @@ export function showUpdateWindow(
 }
 
 export function isUpdateWindowOpen(): boolean {
-  return updateWin !== null && !updateWin.isDestroyed()
+  return !checkState && updateWin !== null && !updateWin.isDestroyed()
 }
 
 export function pushUpdateState(patch: Partial<UpdateUiState>): void {
   if (!currentState) return
   currentState = { ...currentState, ...patch }
-  if (updateWin && !updateWin.isDestroyed()) {
+  if (isUpdateWindowOpen() && updateWin) {
     updateWin.webContents.send(UPDATE_CHANNELS.changed, currentState)
   }
   broadcastState()
@@ -188,9 +230,9 @@ export function clearUpdateState(): void {
 }
 
 export function closeUpdateWindow(): void {
-  if (updateWin && !updateWin.isDestroyed()) {
-    closingProgrammatically = true
-    updateWin.close()
-  }
+  const win = updateWin
   updateWin = null
+  checkState = null
+  retryCheck = null
+  if (win && !win.isDestroyed()) win.close()
 }

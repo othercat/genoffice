@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UpdateUiState } from '../src/shared/update-api'
+import type { UpdateCheckState, UpdateUiState } from '../src/shared/update-api'
 
 /**
  * The settings-facing update surface (src/main/update-window.ts): the dialog
@@ -15,6 +15,7 @@ const sent: Array<{ channel: string; state: UpdateUiState | null }> = []
 const winOptions: Array<Record<string, unknown>> = []
 const shown = vi.fn()
 const focused = vi.fn()
+let dialogContents: FakeWebContents
 
 class FakeWebContents {
   send(channel: string, state: UpdateUiState | null): void {
@@ -25,6 +26,7 @@ class FakeWebContents {
 class FakeBrowserWindow {
   webContents = new FakeWebContents()
   constructor(options: Record<string, unknown>) {
+    dialogContents = this.webContents
     winOptions.push(options)
   }
   isDestroyed(): boolean {
@@ -83,6 +85,16 @@ const actions = () => ({
   onOpenDownload: vi.fn(),
 })
 
+const checking: UpdateCheckState = {
+  phase: 'checking',
+  lang: 'zh',
+  title: '软件更新',
+  currentVersion: '1.2.2',
+  message: '正在检查更新…',
+  retry: '重试',
+  close: '关闭',
+}
+
 const parent = new FakeBrowserWindow() as unknown as Electron.BrowserWindow
 
 beforeEach(() => {
@@ -99,6 +111,43 @@ async function loadModule() {
 }
 
 describe('update window — settings-facing surface', () => {
+  it('keeps checks out of Settings, reuses one window and only retries a failed check', async () => {
+    const mod = await loadModule()
+    const retry = vi.fn()
+    mod.showUpdateCheck(checking, retry)
+    const dialog = { sender: dialogContents }
+    const settings = { sender: parent.webContents }
+    expect(handlers.get('update:get-state')!(dialog)).toEqual(checking)
+    expect(handlers.get('update:get-state')!(settings)).toBeNull()
+    expect(handlers.get('update:open-for-update')!()).toBe(false)
+    handlers.get('update:retry-check')!(dialog)
+    expect(retry).not.toHaveBeenCalled()
+    mod.showUpdateCheck(checking, retry)
+    expect(winOptions).toHaveLength(1)
+    expect(focused).toHaveBeenCalledOnce()
+    mod.showUpdateCheck({ ...checking, phase: 'timeout' }, retry)
+    handlers.get('update:retry-check')!(settings)
+    expect(retry).not.toHaveBeenCalled()
+    handlers.get('update:retry-check')!(dialog)
+    expect(retry).toHaveBeenCalledOnce()
+    expect(sent.every((entry) => entry.channel === 'update:changed')).toBe(true)
+  })
+
+  it('does not reopen a check after close or overwrite a real update with a late result', async () => {
+    const mod = await loadModule()
+    const retry = vi.fn()
+    mod.showUpdateCheck(checking, retry)
+    handlers.get('update:later')!({ sender: dialogContents })
+    mod.showUpdateCheck({ ...checking, phase: 'failed' }, retry)
+    expect(winOptions).toHaveLength(1)
+    mod.showUpdateCheck(checking, retry)
+    const offer = state('available')
+    mod.showUpdateWindow(parent, offer, actions())
+    mod.showUpdateCheck({ ...checking, phase: 'current' }, retry)
+    expect(handlers.get('update:get-state')!({ sender: dialogContents })).toEqual(offer)
+    expect(winOptions).toHaveLength(2)
+  })
+
   it('requires a click on the update card before a download that will restart the app', async () => {
     const mod = await loadModule()
     const a = actions()
