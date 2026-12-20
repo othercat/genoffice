@@ -335,6 +335,24 @@ export function cutAdjustedAlias(cssFamily: string): boolean {
   return cssFamily.includes("'Merriweather GO'")
 }
 
+/** SimSun's fixed-pitch Latin stand-in preserves body advances. In readings
+ * and notes its narrow outlines lose contrast. Keep real SimSun first and
+ * prefer a proportional Latin serif over the metric fallback at these sizes. */
+export function cssAnnotationFontFamily(
+  ascii?: string,
+  ea?: string,
+  text?: string,
+): string | undefined {
+  if (!ascii && !ea) return undefined
+  if (
+    ascii &&
+    /^(宋体|simsun)$/i.test(ascii.trim()) &&
+    (!text || /[\p{Script=Latin}\d]/u.test(text))
+  )
+    return "'SimSun','宋体'," + cssDualFontFamily('Times New Roman', ea ?? ascii)
+  return cssRunFontFamily(ascii, ea)
+}
+
 export function cssRunFontFamily(
   ascii: string | null | undefined,
   ea: string | null | undefined,

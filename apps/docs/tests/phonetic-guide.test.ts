@@ -2,7 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { applyRuby, rubyTargetOf } from '../src/renderer/editor/phonetic-guide'
+import { generateRubyXml, type NoteRun } from '@genoffice/docx-engine'
+import {
+  applyNoteRuby,
+  noteRubyTarget,
+  applyRuby,
+  rubyTargetOf,
+} from '../src/renderer/editor/phonetic-guide'
 
 describe('phonetic guide', () => {
   let editor: Editor
@@ -168,6 +174,45 @@ describe('phonetic guide', () => {
     editor.commands.setTextSelection({ from: 5, to: 7 })
     expect(applyRuby(editor, rubyTargetOf(editor.state)!, { rt: '  ' }, 'zh-CN')).toBe(false)
     expect(rubies()).toEqual([])
+  })
+
+  it('changes note guides in half points, preserving the original slot for repeated edits and clearing', () => {
+    const run: NoteRun = {
+      text: '湖',
+      ruby: { xml: generateRubyXml('湖', 'lake', 24), rt: 'lake', eqXml: 'old' },
+    }
+    const original = { id: '0', text: '湖湖', richParas: [[run, { ...run }]] }
+    const note = applyNoteRuby(original, run, {
+      rt: 'lake',
+      reading: { sizePt: 7.5, offsetPt: 2.5, font: 'Arial' },
+    })
+    const next = note.richParas![0][0]
+    expect(noteRubyTarget(next)?.reading).toEqual({ sizePt: 7.5, offsetPt: 2.5, font: 'Arial' })
+    expect(next.editedGuide).toBe('eq')
+    expect(next.ruby?.eqXml).toBeUndefined()
+    expect(note.richParas![0][1].ruby?.eqXml).toBe('old')
+    const cleared = applyNoteRuby(note, next, { rt: '' })
+    expect(cleared.text).toBe('湖湖')
+    expect(cleared.richParas![0][0]).toMatchObject({ editedGuide: 'eq', text: '湖' })
+    expect(cleared.richParas![0][0].ruby).toBeUndefined()
+  })
+
+  it('keeps the declared Song typeface but avoids a thin fixed-width substitute on Latin readings', () => {
+    editor.commands.setTextSelection({ from: 5, to: 7 })
+    applyRuby(
+      editor,
+      rubyTargetOf(editor.state)!,
+      { rt: 'yuè', reading: { font: '宋体', sizePt: 6 } },
+      'zh-CN',
+    )
+    const rt = editor.view.dom.querySelector('ruby rt') as HTMLElement
+    expect(rt.style.fontFamily).toMatch(/SimSun.*Times New Roman.*Liberation Serif/)
+    expect(rubyTargetOf(editor.state)?.reading.font).toBe('宋体')
+    expect(rt.style.fontSize).toBe('6pt')
+    applyRuby(editor, rubyTargetOf(editor.state)!, { rt: 'つき' }, 'ja-JP')
+    expect(
+      (editor.view.dom.querySelector('ruby rt') as HTMLElement).style.fontFamily,
+    ).not.toContain('Times New Roman')
   })
 
   it('a guide takes the font, size and distance of its reading, and reads them back', () => {

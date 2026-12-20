@@ -20,6 +20,9 @@ import {
   planRemoveParts,
   readDocxPartBase64,
   readSections,
+  rubyAlignOf,
+  RUBY_ALIGNS,
+  type RubyAlign,
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
   saveDocx,
@@ -90,6 +93,7 @@ async function docsModules() {
     noteOps,
     tableOps,
     fieldResults,
+    phonetic,
   ] = await Promise.all([
     import('@tiptap/core'),
     import('../../../../apps/docs/src/renderer/editor/extensions'),
@@ -107,6 +111,7 @@ async function docsModules() {
     import('../../../../apps/docs/src/renderer/ai/note-ops'),
     import('../../../../apps/docs/src/renderer/ai/table-ops'),
     import('../../../../apps/docs/src/renderer/editor/field-results'),
+    import('../../../../apps/docs/src/renderer/editor/phonetic-guide'),
   ])
   locale.setModuleLang('en')
   return {
@@ -125,6 +130,7 @@ async function docsModules() {
     noteOps,
     tableOps,
     fieldResults,
+    phonetic,
   }
 }
 
@@ -552,7 +558,82 @@ export function closeDocument(doc: OpenDocument): void {
   doc.editor.destroy()
 }
 
+interface PhoneticGuide {
+  base: string
+  reading: string
+  font: string
+  sizePt: number
+  offsetPt: number
+  align: RubyAlign | null
+}
+
+function describeGuide(
+  doc: OpenDocument,
+  base: string,
+  reading: string,
+  xml: string,
+): PhoneticGuide {
+  return { base, reading, ...doc.mods.phonetic.rubyReadingOf(xml), align: rubyAlignOf(xml) }
+}
+
+/** Match the zero-based order returned by docs_read, including repeated base text. */
+function styleGuide(doc: OpenDocument, op: Record<string, unknown>): string | null {
+  const { blockIndex, kind, id, guideIndex = 0, align, font, sizePt, offsetPt } = op
+  const index = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  const points = (n: unknown, min: number): n is number =>
+    typeof n === 'number' && n >= min && n <= 100 && Number.isInteger(n * 2)
+  if (!index(guideIndex)) return 'Expected a non-negative guideIndex'
+  if (align !== undefined && !RUBY_ALIGNS.includes(align as RubyAlign))
+    return 'Invalid guide alignment'
+  if (
+    font !== undefined &&
+    (typeof font !== 'string' ||
+      font.length > 128 ||
+      Array.from(font).some((c) => c.charCodeAt(0) < 32))
+  )
+    return 'Invalid font'
+  if (sizePt !== undefined && !points(sizePt, 1)) return 'sizePt must be 1–100 in half points'
+  if (offsetPt !== undefined && !points(offsetPt, 0)) return 'offsetPt must be 0–100 in half points'
+  if ([align, font, sizePt, offsetPt].every((v) => v === undefined))
+    return 'Specify a guide style to change'
+  const style = { align: align as RubyAlign | undefined, reading: { font, sizePt, offsetPt } }
+  const api = doc.mods.phonetic
+  if (kind !== undefined || id !== undefined) {
+    if (
+      blockIndex !== undefined ||
+      (kind !== 'footnote' && kind !== 'endnote') ||
+      typeof id !== 'string'
+    )
+      return 'Specify blockIndex or a note kind and id'
+    const notes = notesAccess(doc)
+    const note = notes.list(kind).find((n) => n.id === id)
+    const run = note?.richParas?.flat().filter((r) => r.ruby)[guideIndex]
+    if (!note || !run?.ruby) return 'No such guide in note'
+    const next = api.applyNoteRuby(note, run, { ...style, rt: run.ruby.rt })
+    if (next === note || !notes.replace(kind, id, next)) return 'Could not update note guide'
+    return null
+  }
+  const root = doc.editor.state.doc
+  if (!index(blockIndex) || blockIndex >= root.childCount) return 'Invalid blockIndex'
+  let at = 0
+  for (let i = 0; i < blockIndex; i++) at += root.child(i).nodeSize
+  const positions: number[] = []
+  root.child(blockIndex).descendants((node, pos) => {
+    if (node.type.name === 'docRuby') positions.push(at + 1 + pos)
+  })
+  const pos = positions[guideIndex]
+  if (pos === undefined) return 'No such guide in block'
+  doc.editor.commands.setNodeSelection(pos)
+  const target = api.rubyTargetOf(doc.editor.state)
+  if (!target || !api.applyRuby(doc.editor, target, { ...style, rt: target.rt }, 'zh-CN'))
+    return 'Could not update guide'
+  doc.mods.tools.markDocSeen(doc.editor)
+  return null
+}
+
 export interface BlockSummary {
+  phoneticGuides?: PhoneticGuide[]
   index: number
   type: string
   level?: number
@@ -605,6 +686,7 @@ export const PREVIEW_CHARS = 200
  * page/column/wrap breaks and every other leaf keep contributing nothing.
  */
 function plainLeafText(leaf: { type: { name: string }; attrs: Record<string, unknown> }): string {
+  if (leaf.type.name === 'docRuby') return String(leaf.attrs.base ?? '')
   if (leaf.type.name !== 'hardBreak') return ''
   const { pageBreak, colBreak, wrapBreak, mathBreak } = leaf.attrs ?? {}
   return pageBreak || colBreak || wrapBreak || mathBreak ? '' : '\n'
@@ -621,6 +703,20 @@ export function describeDocument(
   const [start, end] = range ?? [0, root.childCount - 1]
   for (let i = start; i <= Math.min(end, root.childCount - 1); i++) {
     const node = root.child(i)
+
+    const phoneticGuides: PhoneticGuide[] = []
+    node.descendants((child) => {
+      if (child.type.name === 'docRuby') {
+        phoneticGuides.push(
+          describeGuide(
+            doc,
+            String(child.attrs.base),
+            String(child.attrs.rt),
+            String(child.attrs.xml),
+          ),
+        )
+      }
+    })
     // textContent skips leaves without a leafText; read the soft breaks back in
     const { text, truncated } = clipText(
       node.textBetween(0, node.content.size, '', plainLeafText),
@@ -628,6 +724,7 @@ export function describeDocument(
     )
     out.push({
       index: i,
+      ...(phoneticGuides.length ? { phoneticGuides } : {}),
       type: node.type.name.replace(/^doc/, '').toLowerCase(),
       ...(typeof node.attrs.level === 'number' ? { level: node.attrs.level } : {}),
       ...(node.type.name === 'docProtected' ? { kind: protectedKind(node.attrs) } : {}),
@@ -1021,6 +1118,12 @@ export async function applyDocOps(
       const r = setContentControl(doc, op, name)
       if (r.error) failed = rejected(r.error)
       else results.push({ index, op: name, output: r.output! })
+    } else if (name === 'set_phonetic_guide') {
+      const error = opts.trackAuthor
+        ? 'Phonetic guide formatting cannot be tracked'
+        : styleGuide(doc, op)
+      if (error) failed = rejected(error)
+      else results.push({ index, op: name, output: 'Updated phonetic guide' })
     } else if (name === 'set_header_footer' && op.section !== undefined) {
       const r = setSectionHeaderFooter(doc, op)
       if (r.error) failed = rejected(r.error)
@@ -1332,6 +1435,7 @@ function notesAccess(doc: OpenDocument): AiNotesAccess {
 }
 
 export interface NoteSummary {
+  phoneticGuides?: PhoneticGuide[]
   kind: NoteKind
   id: string
   /** display number by document order of the reference marks; absent when the text has no mark */
@@ -1360,12 +1464,18 @@ export function listNotes(doc: OpenDocument): NoteSummary[] {
       const xmlBlock = inXml.get(key)
       const num = a?.num ?? parsedNumbers?.[key]
       const blockIndex = a?.blockIndex ?? xmlBlock
+      const phoneticGuides = n.richParas?.flatMap((para) =>
+        para.flatMap((run) =>
+          run.ruby ? [describeGuide(doc, run.text, run.ruby.rt, run.ruby.xml)] : [],
+        ),
+      )
       return {
         kind,
         id: n.id,
         ...(num !== undefined ? { num } : {}),
         ...(blockIndex !== undefined ? { blockIndex } : {}),
         text: n.text,
+        ...(phoneticGuides?.length ? { phoneticGuides } : {}),
       }
     })
   return [...summarize('footnote', doc.side.footnotes), ...summarize('endnote', doc.side.endnotes)]
@@ -1460,6 +1570,12 @@ export function listFields(doc: OpenDocument): FieldSummary[] {
     type FieldMark = Editor['state']['doc']['marks'][number]
     let prev: { mark: FieldMark; end: number; field: FieldSummary } | null = null
     block.descendants((node, pos) => {
+      if (node.type.name === 'docRuby' && node.attrs.eqXml) {
+        for (const f of xmlFields(String(node.attrs.eqXml))) {
+          out.push({ blockIndex, type: 'EQ', ...f, result: String(node.attrs.base) })
+        }
+        return false
+      }
       if (!node.isText) return true
       const instr = node.marks.find((m) => m.type.name === 'instrField')
       const ref = node.marks.find((m) => m.type.name === 'refField')
@@ -1996,6 +2112,7 @@ const CONTENT_OPS = [
   'edit_note',
   'delete_note',
   'delete_comment',
+  'set_phonetic_guide',
   'set_properties',
 ] as const
 
@@ -2040,12 +2157,28 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
     'kind footnote|endnote and an id from `genoffice docs read --notes`; removes the reference mark too',
   delete_comment:
     'removes the comment and its anchor; a thread root with replies needs withReplies: true, a reply id removes just that reply',
+  set_phonetic_guide:
+    'Adjust an existing phoneticGuides entry returned by docs_read. Give blockIndex or note kind and id, guideIndex (zero-based, default 0), and one or more style fields. Size and offset are in half-point steps.',
   set_properties:
     'the document properties of the file: core (title, subject, creator, keywords, description, lastModifiedBy, revision, created, modified, category, contentStatus, identifier, language, version), app (template, totalTime, pages, words, characters, application, docSecurity, lines, paragraphs, scaleCrop, company, linksUpToDate, charactersWithSpaces, sharedDoc, hyperlinksChanged, hyperlinkBase, appVersion, manager) and custom (by name); a string sets a value, a number or boolean gives a typed custom value (i4/bool; an existing i4/i8/r8/bool/filetime/date property keeps its vt type when the value fits), null removes the property, clear: "all" empties all three parts; `genoffice docs read --properties` lists the current ones with their customTypes',
 }
 
 const AFTER_BLOCK_INDEX =
   'insert after this block index; -1 = start of document; omitted = end of document'
+
+const GUIDE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    blockIndex: { type: 'integer' },
+    kind: { type: 'string', enum: ['footnote', 'endnote'] },
+    id: { type: 'string' },
+    guideIndex: { type: 'integer' },
+    font: { type: 'string' },
+    sizePt: { type: 'number' },
+    offsetPt: { type: 'number' },
+    align: { type: 'string', enum: [...RUBY_ALIGNS] },
+  },
+}
 
 const INSERT_IMAGE_SCHEMA: JsonSchema = {
   type: 'object',
@@ -2154,21 +2287,23 @@ export async function docsCatalog(): Promise<{ catalog: OpCatalog; htmlRules: st
   const tools = new Map(mods.tools.AGENT_TOOLS.map((t) => [t.name, t]))
   const content: OpEntry[] = CONTENT_OPS.map((op) => {
     const tool = tools.get(op)
-    if (!tool && op !== 'insert_image' && op !== 'set_properties') {
+    if (!tool && op !== 'insert_image' && op !== 'set_properties' && op !== 'set_phonetic_guide') {
       throw new Error(`docs op catalog: no tool named ${op}`)
     }
     const schema =
-      op === 'insert_image'
-        ? INSERT_IMAGE_SCHEMA
-        : op === 'set_properties'
-          ? SET_PROPERTIES_SCHEMA
-          : op === 'insert_picture'
-            ? insertPictureSchema(tool!.inputSchema as JsonSchema)
-            : op === 'set_watermark'
-              ? insertPictureSchema(tool!.inputSchema as JsonSchema, 'image')
-              : op === 'set_header_footer'
-                ? headerFooterSchema(tool!.inputSchema as JsonSchema)
-                : cliToolSchema(tool!.inputSchema as JsonSchema)
+      op === 'set_phonetic_guide'
+        ? GUIDE_SCHEMA
+        : op === 'insert_image'
+          ? INSERT_IMAGE_SCHEMA
+          : op === 'set_properties'
+            ? SET_PROPERTIES_SCHEMA
+            : op === 'insert_picture'
+              ? insertPictureSchema(tool!.inputSchema as JsonSchema)
+              : op === 'set_watermark'
+                ? insertPictureSchema(tool!.inputSchema as JsonSchema, 'image')
+                : op === 'set_header_footer'
+                  ? headerFooterSchema(tool!.inputSchema as JsonSchema)
+                  : cliToolSchema(tool!.inputSchema as JsonSchema)
     return {
       op,
       group: 'content',

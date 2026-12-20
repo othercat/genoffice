@@ -14,10 +14,10 @@ describe('agentConfigured', () => {
     expect(agentConfigured(undefined)).toBe(false)
   })
 
-  it('accepts genspark without a stored key (main injects the gsk key)', () => {
+  it('starts without an active service', () => {
     const settings = defaultAiSettings()
-    expect(settings.provider).toBe('genspark')
-    expect(agentConfigured(settings)).toBe(true)
+    expect(settings.provider).toBe('custom')
+    expect(agentConfigured(settings)).toBe(false)
   })
 
   it('accepts codex with no API key and no model (CLI-side auth and default model)', () => {
@@ -57,6 +57,8 @@ describe('agentConfigured', () => {
     settings.providers.custom.model = 'local-model'
     expect(agentConfigured(settings)).toBe(false)
     settings.providers.custom.profile = { apiKeyEnv: 'MY_GATEWAY_KEY' }
+    expect(agentConfigured(settings)).toBe(false)
+    settings.providers.custom.baseUrl = 'http://localhost:11434/v1'
     expect(agentConfigured(settings)).toBe(true)
   })
 })

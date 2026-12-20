@@ -16,6 +16,7 @@ import {
 import {
   buildNotesContext,
   editNoteText,
+  withNoteText,
   noteInsertPos,
   protectedNoteMarkBlock,
 } from '../src/renderer/ai/note-ops'
@@ -226,6 +227,22 @@ describe('buildNotesContext', () => {
 })
 
 describe('editNoteText', () => {
+  it('keeps guide fields when the dialog or the agent edits the words around them', () => {
+    const guide = { text: '城', ruby: { rt: 'city', xml: '<w:ruby/>', eqXml: 'field' } }
+    const original = {
+      id: '2',
+      text: '看城。',
+      richParas: [[{ text: '看' }, guide, { text: '。' }]],
+    }
+    for (const note of [
+      withNoteText(original, '看城外。'),
+      editNoteText(original, '。', '外。').note,
+    ]) {
+      expect(note.richParas![0].map((r) => r.text).join('')).toBe('看城外。')
+      expect(note.richParas![0].filter((r) => r.ruby)).toEqual([guide])
+    }
+  })
+
   it('replaces every occurrence in the plain text and reports the count', () => {
     const { note, count } = editNoteText(
       { id: '3', text: 'See Smith 2019; cf. Smith 2019.' },

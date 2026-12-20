@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { describe, expect, it, vi } from 'vitest'
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { AgentToolDef } from '@genoffice/agent-core'
@@ -10,6 +10,7 @@ import {
   codexAppServerLaunchArgs,
   codexAppServerOutputSchema,
   codexThreadStartParams,
+  listCodexModels,
   parseCodexAppServerTurn,
   resolveCodexCliPath,
   waitForTurn,
@@ -55,6 +56,78 @@ const tools: AgentToolDef[] = [
 ]
 
 describe('Codex app-server bridge', () => {
+  it.skipIf(process.platform === 'win32')(
+    'resolves a macOS GUI launch without a login shell',
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), 'genoffice mac '))
+      const personal = join(home, 'my-opt-bin', 'bin')
+      const cli = join(
+        home,
+        'Applications',
+        'ChatGPT.app',
+        'Contents',
+        'Resources',
+        'codex-cli',
+        'bin',
+      )
+      const custom = join(home, 'private bin')
+      const options = { platform: 'darwin' as const, env: { HOME: home, PATH: '/usr/bin:/bin' } }
+      try {
+        for (const directory of [personal, cli, custom]) {
+          await mkdir(directory, { recursive: true })
+          await writeFile(join(directory, 'codex'), '#!/bin/sh\n', { mode: 0o700 })
+        }
+        await expect(resolveCodexCliPath('codex', options)).resolves.toBe(join(personal, 'codex'))
+        options.env.PATH = `${custom}:/opt/homebrew/bin:/usr/bin`
+        await expect(resolveCodexCliPath('', options)).resolves.toBe(join(custom, 'codex'))
+        await expect(resolveCodexCliPath(cli, options)).resolves.toBe(join(cli, 'codex'))
+        await rm(join(personal, 'codex'))
+        await writeFile(join(personal, 'codex'), 'not executable', { mode: 0o600 })
+        options.env.PATH = '/usr/bin:/bin'
+        await expect(resolveCodexCliPath('', options)).resolves.toBe(join(cli, 'codex'))
+        const native = join(cli, '..', 'CodexCLI.app', 'Contents', 'MacOS')
+        await mkdir(native, { recursive: true })
+        await writeFile(join(native, 'codex'), '#!/bin/sh\n', { mode: 0o700 })
+        await expect(resolveCodexCliPath('', options)).resolves.toBe(join(native, 'codex'))
+        await expect(resolveCodexCliPath(join(cli, 'codex'), options)).resolves.toBe(
+          join(cli, 'codex'),
+        )
+      } finally {
+        await rm(home, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it.skipIf(process.platform !== 'darwin')(
+    'filters the macOS child PATH before the handshake',
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), 'genoffice-path-'))
+      try {
+        const fixture = join(home, 'fake-cli')
+        await writeFile(fixture, '#!/bin/sh\nprintf "%s" "$PATH" > "$HOME/seen"\nexit 1\n', {
+          mode: 0o700,
+        })
+        vi.stubEnv('HOME', home)
+        vi.stubEnv(
+          'PATH',
+          '/private/tools:/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin',
+        )
+        // This local stub exits before initialization, without handling any RPCs.
+        await expect(listCodexModels(fixture)).rejects.toThrow()
+        expect((await readFile(join(home, 'seen'), 'utf8')).split(':')).toEqual([
+          home,
+          '/private/tools',
+          join(home, 'my-opt-bin', 'bin'),
+          '/usr/bin',
+          '/bin',
+        ])
+      } finally {
+        vi.unstubAllEnvs()
+        await rm(home, { recursive: true, force: true })
+      }
+    },
+  )
+
   it('automatically selects the newest complete desktop-managed Codex install', async () => {
     const root = await mkdtemp(join(tmpdir(), 'genoffice-codex-discovery-'))
     try {

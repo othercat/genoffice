@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentMessage } from '@genoffice/agent-core'
 import { streamAnthropic } from '../src/protocols/anthropic'
-import { GENSPARK_LLM_BASE_URLS } from '../src/providers'
 import { okResponse, sseStream } from './test-utils'
 
 afterEach(() => {
@@ -64,11 +63,6 @@ describe('anthropic prompt-cache breakpoints', () => {
     ])
   })
 
-  it('marks requests to the Genspark proxy', async () => {
-    const body = await requestBody(GENSPARK_LLM_BASE_URLS.anthropic)
-    expect(JSON.stringify(body)).toContain('cache_control')
-  })
-
   it('marks the official endpoint when the stored URL carries a trailing slash', async () => {
     const body = await requestBody('https://api.anthropic.com/')
     expect(JSON.stringify(body)).toContain('cache_control')
@@ -112,29 +106,5 @@ describe('anthropic prompt-cache breakpoints', () => {
     expect((await body('http://localhost:11434')).messages[0]!.content).toBe(
       'deck style. this page',
     )
-  })
-
-  it('sends that part as a message of its own to the proxy, which places the markers itself', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(okResponse(turn()))
-    vi.stubGlobal('fetch', fetchMock)
-    const single: AgentMessage[] = [
-      { role: 'user', text: 'deck style. this page', cachePrefixChars: 12 },
-    ]
-    await streamAnthropic(
-      { apiKey: 'k', model: 'm' },
-      'sys',
-      single,
-      [],
-      100,
-      cb(),
-      GENSPARK_LLM_BASE_URLS.anthropic,
-    )
-    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string) as {
-      messages: Array<{ role: string; content: unknown }>
-    }
-    expect(body.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
-    expect(body.messages[0]!.content).toBe('deck style. ')
-    expect(JSON.stringify(body.messages[2]!.content)).toContain('this page')
-    expect(JSON.stringify(body.messages)).not.toContain('deck style. this page')
   })
 })

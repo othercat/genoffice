@@ -6477,7 +6477,7 @@ th[data-rev-fmt] {
      inline in px, docGrid-snapped) so reserved and rendered heights agree */
   font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
   text-indent: 0;
   text-align: left;
 }
@@ -6523,6 +6523,13 @@ th[data-rev-fmt] {
   outline-offset: 1px;
 }
 
+.page-gap-note,
+.page-sect-note,
+.pv-footnote,
+.page-note {
+  text-rendering: geometricPrecision;
+}
+
 .pv-footnote {
   overflow: hidden;
 }
@@ -6538,7 +6545,7 @@ th[data-rev-fmt] {
   font-size: 10pt;
   font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
   text-indent: 0;
   text-align: left;
 }
@@ -6559,7 +6566,7 @@ th[data-rev-fmt] {
   box-sizing: border-box;
   font-size: 10pt;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 /* same rule as .page-gap-notes::before; consuming the full reserved row keeps
@@ -6587,7 +6594,7 @@ th[data-rev-fmt] {
   box-sizing: border-box;
   font-size: 10pt;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 .pv-endnote-separator {
@@ -14765,7 +14772,13 @@ ruby.doc-ruby {
   ruby-position: over;
 }
 
+ruby.doc-ruby[data-note-run],
+ruby.doc-ruby[data-doc-ruby] {
+  cursor: pointer;
+}
+
 ruby.doc-ruby rt {
+  text-rendering: geometricPrecision;
   font-size: 0.5em;
   line-height: 1;
 }
@@ -14928,7 +14941,7 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   background: var(--page-bg, var(--docs-paper));
   font-size: 9pt;
   line-height: 1.5;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 /* canvas twin of the pv separators: Word's 2in rule, drawn at the row's bottom */
@@ -17492,6 +17505,8 @@ tr > .page-gap-cut {
 }
 
 .phonetic-guide-dialog .phonetic-guide-preview {
+  overflow: auto;
+  max-height: 32vh;
   display: flex;
   align-items: flex-end;
   justify-content: center;

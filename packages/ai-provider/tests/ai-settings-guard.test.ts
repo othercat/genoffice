@@ -35,7 +35,7 @@ function baseSettings() {
       openai: { apiKey: 'sk-test', model: 'gpt-4o' },
       codex: { apiKey: '', model: 'codex-max' },
     },
-    gskToolsEnabled: true,
+    gskToolsEnabled: false,
     maxOutputTokens: 4096,
   }
 }
@@ -47,7 +47,7 @@ describe('sanitizeAiSettings', () => {
     expect(sanitized!.provider).toBe('openai')
     expect(sanitized!.providers.openai).toEqual({ apiKey: 'sk-test', model: 'gpt-4o' })
     expect(sanitized!.providers.codex).toEqual({ apiKey: '', model: 'codex-max' })
-    expect(sanitized!.gskToolsEnabled).toBe(true)
+    expect(sanitized!.gskToolsEnabled).toBe(false)
     expect(sanitized!.maxOutputTokens).toBe(4096)
   })
 
@@ -87,7 +87,7 @@ describe('sanitizeAiSettings', () => {
       },
     })
     expect(sanitized!.providers.codex.cliPath).toBeUndefined()
-    expect(sanitized!.providers.genspark.baseUrl).toBeUndefined()
+    expect(sanitized!.providers.genspark).toBeUndefined()
   })
 
   it('keeps only http(s) baseUrls without embedded credentials, normalized', () => {
@@ -177,6 +177,7 @@ describe('sanitizeAiSettings', () => {
     expect(sanitized!.providers.codex.cliPath).toBe(join(home, 'bin', 'codex'))
     // the codex-models probe spawns this value directly, so it needs the same form
     expect(sanitizeCliPath(' ~/bin/codex ')).toBe(join(home, 'bin', 'codex'))
+    expect(sanitizeCliPath('"~/bin/codex"')).toBe(join(home, 'bin', 'codex'))
     expect(sanitizeCliPath('~/bin/missing')).toBeUndefined()
     expect(sanitizeCliPath('codex')).toBe('codex')
   })

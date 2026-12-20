@@ -466,7 +466,7 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     images: true,
     description:
-      'One PNG per slide (960x540 at scale 1 for 16:9), written to a directory and returned as images so you can look at the pages. Starts a hidden GenOffice process (a few seconds). Use after building or editing a deck; slide renders one page.',
+      'Render slides to PNGs (960x540 at scale 1 for 16:9) in a folder with bounded previews attached. Use slide for one page.',
     positionals: [{ key: 'file', description: 'path of the .pptx' }],
     options: [
       { key: 'out', description: 'directory for the PNGs (required)', required: true },
@@ -505,7 +505,7 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     images: true,
     description:
-      'One PNG per page of a document (docx, xlsx, pptx, pdf, md, html) as the GenOffice renderer lays it out, written to a directory and returned as images. Starts a hidden GenOffice process. page renders one page; grid adds a contact sheet of every page.',
+      'Render docx, xlsx, pptx, pdf, md or html to PNGs in a folder. Bounded previews attached. Use page to inspect one page or grid for a contact sheet.',
     positionals: [{ key: 'file', description: 'path of the document' }],
     options: [
       { key: 'out', description: 'directory for the PNGs (required)', required: true },
@@ -558,7 +558,7 @@ export const TOOLS: ToolSpec[] = [
     description:
       'Generate an image from a prompt with the provider configured in GenOffice and save it; the result names the real format. ref images steer edits (background removal, upscale).',
     positionals: [{ key: 'prompt', description: 'what to draw' }],
-    options: ['out', 'aspect', 'size', 'ref', 'model', 'force'],
+    options: ['out', 'aspect', 'ref', 'force'],
   },
   {
     name: 'media',
@@ -649,6 +649,9 @@ export function toolShape(
 ): ZodShape {
   const remote = mode === 'http'
   const shape: ZodShape = {}
+  if (tool.images) {
+    shape.inline_images = z.boolean().describe('False returns PNG paths only.').optional()
+  }
   for (const p of tool.positionals ?? []) {
     const note = remote && PATH_KEYS.has(p.key) ? REMOTE_PATH_NOTE : ''
     const s = z.string().describe(p.description + note)

@@ -23,10 +23,10 @@ export const DEEPSEEK_MEDIA_BASE_URL = 'https://api.deepseek.com/v1'
 // models in step with the chat catalog in providers.ts.
 export const AI_MEDIA_PROVIDERS: AiMediaProviderMeta[] = [
   {
-    id: 'genspark',
-    label: 'Genspark',
-    description: 'Image generation, media analysis and search through your Genspark sign-in',
-    keyPlaceholder: 'Not required - sign in to Genspark',
+    id: 'disabled',
+    label: 'Off',
+    description: '',
+    keyPlaceholder: '',
     defaultBaseUrl: '',
     imageProtocol: 'openai-images',
     imageModels: [],
@@ -314,9 +314,9 @@ export function defaultAiMediaSettings(): AiMediaSettings {
     }
   }
   return {
-    imageProvider: 'genspark',
-    analysisProvider: 'genspark',
-    videoAnalysisProvider: 'genspark',
+    imageProvider: 'disabled',
+    analysisProvider: 'disabled',
+    videoAnalysisProvider: 'disabled',
     providers,
   }
 }
@@ -341,7 +341,7 @@ export function resolveAiMediaSettings(
   if (!stored) return defaults
   const providers = { ...defaults.providers }
   for (const [id, config] of Object.entries(stored.providers ?? {})) {
-    if (!config || typeof config !== 'object') continue
+    if (id === 'genspark' || !config || typeof config !== 'object') continue
     // Hand-edited settings files can carry non-string values: trim only
     // strings (like the search-settings guard) instead of crashing.
     const str = (v: unknown, fallback: string): string =>
@@ -359,13 +359,14 @@ export function resolveAiMediaSettings(
           : {}),
     }
   }
-  const legacy = stored.provider
-  const analysisProvider = stored.analysisProvider ?? legacy ?? defaults.analysisProvider
+
+  const selected = (id: AiMediaProviderId | undefined): AiMediaProviderId =>
+    id && getMediaProviderMeta(id) ? id : 'disabled'
+  const analysisProvider = selected(stored.analysisProvider ?? stored.provider)
   return {
-    imageProvider: stored.imageProvider ?? legacy ?? defaults.imageProvider,
+    imageProvider: selected(stored.imageProvider ?? stored.provider),
     analysisProvider,
-    // a pre-split file used one vendor for all media analysis
-    videoAnalysisProvider: stored.videoAnalysisProvider ?? analysisProvider,
+    videoAnalysisProvider: selected(stored.videoAnalysisProvider ?? analysisProvider),
     providers,
   }
 }
@@ -375,44 +376,43 @@ export function mediaConfigUsable(
   meta: AiMediaProviderMeta,
   config: AiMediaProviderConfig | undefined,
 ): boolean {
-  if (!config) return false
+  if (!config || meta.id === 'disabled') return false
   // Trim-aware like activeProvider: whitespace-only survivors of in-memory
   // settings are not usable configs.
   if (meta.needsBaseUrl) return !!config.baseUrl?.trim()
   return !!config.apiKey?.trim()
 }
 
-/**
- * The stored provider for one capability, honored only when it exists, has
- * that capability and is usable; anything else falls back to genspark so a
- * half-filled setup degrades to the signed-in default.
- */
+/** Only a configured provider can receive media. */
 export function activeMediaProvider(
   settings: Pick<AiSettings, 'media'>,
   capability: MediaCapability,
-): AiMediaProviderId {
+): Exclude<AiMediaProviderId, 'genspark' | 'disabled'> | null {
   const media = settings.media
-  if (!media) return 'genspark'
+  if (!media) return null
   const id =
     capability === 'image'
       ? media.imageProvider
       : capability === 'video'
         ? media.videoAnalysisProvider
         : media.analysisProvider
-  if (!id || id === 'genspark') return 'genspark'
+  if (!id || id === 'genspark' || id === 'disabled') return null
   const meta = getMediaProviderMeta(id)
-  if (!meta || !providerHasCapability(meta, capability)) return 'genspark'
-  if (!mediaConfigUsable(meta, media.providers?.[id])) return 'genspark'
+  if (!meta || !providerHasCapability(meta, capability)) return null
+  if (!mediaConfigUsable(meta, media.providers?.[id])) return null
   return id
 }
 
-/** the active BYOK config for one capability, or null when it runs through Genspark */
+/** the active BYOK config for one capability, or null when unconfigured */
 export function activeMediaConfig(
   settings: Pick<AiSettings, 'media'>,
   capability: MediaCapability,
-): { provider: Exclude<AiMediaProviderId, 'genspark'>; config: AiMediaProviderConfig } | null {
+): {
+  provider: Exclude<AiMediaProviderId, 'genspark' | 'disabled'>
+  config: AiMediaProviderConfig
+} | null {
   const provider = activeMediaProvider(settings, capability)
-  if (provider === 'genspark') return null
+  if (!provider) return null
   return { provider, config: settings.media!.providers[provider] }
 }
 
@@ -429,38 +429,27 @@ function byokModel(
 }
 
 function capabilityAvailable(
-  settings: Pick<AiSettings, 'media' | 'gskToolsEnabled'> | null | undefined,
-  gskLoggedIn: boolean,
+  settings: Pick<AiSettings, 'media'> | null | undefined,
   capability: MediaCapability,
 ): boolean {
-  if (!settings) return gskLoggedIn
-  const model = byokModel(settings, capability)
-  if (model !== null) return model !== ''
-  return gskLoggedIn && settings.gskToolsEnabled !== false
+  return !!settings && !!byokModel(settings, capability)
 }
 
-/** live predicate for the generate_image tool: BYOK image model configured, or gsk login + cloud tools on */
 export function imageGenerationAvailable(
-  settings: Pick<AiSettings, 'media' | 'gskToolsEnabled'> | null | undefined,
-  gskLoggedIn: boolean,
+  settings: Pick<AiSettings, 'media'> | null | undefined,
 ): boolean {
-  return capabilityAvailable(settings, gskLoggedIn, 'image')
+  return capabilityAvailable(settings, 'image')
 }
 
 /** live predicate for the analyze_media tool: image analysis or video analysis reachable */
 export function mediaAnalysisAvailable(
-  settings: Pick<AiSettings, 'media' | 'gskToolsEnabled'> | null | undefined,
-  gskLoggedIn: boolean,
+  settings: Pick<AiSettings, 'media'> | null | undefined,
 ): boolean {
-  return (
-    capabilityAvailable(settings, gskLoggedIn, 'analysis') ||
-    capabilityAvailable(settings, gskLoggedIn, 'video')
-  )
+  return capabilityAvailable(settings, 'analysis') || capabilityAvailable(settings, 'video')
 }
 
 export function videoAnalysisAvailable(
-  settings: Pick<AiSettings, 'media' | 'gskToolsEnabled'> | null | undefined,
-  gskLoggedIn: boolean,
+  settings: Pick<AiSettings, 'media'> | null | undefined,
 ): boolean {
-  return capabilityAvailable(settings, gskLoggedIn, 'video')
+  return capabilityAvailable(settings, 'video')
 }

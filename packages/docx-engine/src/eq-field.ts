@@ -272,13 +272,46 @@ export function eqFieldToOmml(instr: string): EqField | null {
 const FLD_CHAR_RE =
   /<w:fldChar[^>]*w:fldCharType=(?:"(begin|separate|end)"|'(begin|separate|end)')/g
 
+// Word's legacy phonetic guide. Match the entire overlay, never a generic
+// equation, a compound field or an arbitrary raised character in a formula.
+const RUBY_EQ =
+  /^\s*EQ\s*\\\*\s*jc([0-4])\s*(?:\\\*\s*"Font:([^"]*)"\s*)?\\\*\s*hps(\d{1,4})\s*\\o\s*(?:\\a[cdlr]\s*)?\(\s*\\s\s*\\up\s*(\d{1,4})\s*\(((?:[^()\\]|\\[(),\\])+)\)\s*[,;]\s*((?:[^,;()\\]|\\[(),\\])+)\)\s*$/iu
+
+export function eqRubyOf(instr: string) {
+  const m = RUBY_EQ.exec(instr)
+  if (!m || !m[5].trim() || !m[6].trim() || Number(m[3]) < 2) return null
+  const literal = (s: string) => s.replace(/\\([(),\\])/g, '$1')
+  const align = ['center', 'distributeLetter', 'distributeSpace', 'left', 'right'] as const
+  return {
+    align: align[Number(m[1])],
+    font: m[2],
+    sizeHalfPoints: Number(m[3]),
+    raiseHalfPoints: Number(m[4]) * 2,
+    rt: literal(m[5]),
+    text: literal(m[6]),
+  }
+}
+
 /**
  * Paragraph XML with every renderable EQ field replaced by a plain run of its
  * linear text (in the field code's rPr), so the field-result text/size scans
  * see the layout Word would compute.
  */
-export function inlineEqFieldResults(xml: string): string {
-  if (!/<w:instrText[^>]*>\s*EQ\b/i.test(xml)) return xml
+export function inlineEqFieldResults(xml: string, rubyOnly = false): string {
+  return replaceEqFields(xml, (instr, rPr) => {
+    const eq = eqRubyOf(instr) ?? (rubyOnly ? null : eqFieldToOmml(instr))
+    return eq
+      ? '<w:r>' + rPr + '<w:t xml:space="preserve">' + escapeXmlText(eq.text) + '</w:t></w:r>'
+      : undefined
+  })
+}
+
+/** Replace only recognized outer fields. An undefined result keeps the whole field verbatim. */
+export function replaceEqFields(
+  xml: string,
+  replace: (instr: string, rPr: string) => string | undefined,
+): string {
+  if (!xml.includes('<w:instrText')) return xml
   let out = ''
   let cursor = 0
   let depth = 0
@@ -294,18 +327,17 @@ export function inlineEqFieldResults(xml: string): string {
       depth = Math.max(0, depth - 1)
       if (depth !== 0 || spanStart < 0) continue
       const spanEnd = xml.indexOf('</w:r>', m.index) + '</w:r>'.length
+      if (spanEnd <= m.index) break
       const span = xml.slice(spanStart, spanEnd)
       const instr = decodeEntities(
         Array.from(span.matchAll(/<w:instrText[^>]*>([\s\S]*?)<\/w:instrText>/g), (x) => x[1]).join(
           '',
         ),
       )
-      const eq = eqFieldToOmml(instr)
-      if (eq) {
-        const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(span)?.[0] ?? ''
-        out +=
-          xml.slice(cursor, spanStart) +
-          `<w:r>${rPr}<w:t xml:space="preserve">${escapeXmlText(eq.text)}</w:t></w:r>`
+      const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(span)?.[0] ?? ''
+      const result = replace(instr, rPr)
+      if (result !== undefined) {
+        out += xml.slice(cursor, spanStart) + result
         cursor = spanEnd
       }
       spanStart = -1

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   generateCaptionXml,
   generateIndexFieldXml,
+  setRubyReadingStyleXml,
+  rubyReadingStyleOf,
   nextNoteId,
   parseDocx,
   saveDocx,
@@ -114,6 +116,77 @@ describe('Zotero fields inside notes', () => {
 })
 
 describe('footnotes / endnotes', () => {
+  it('keeps the note anchor and the readings of split legacy EQ overlays through a body edit', async () => {
+    const guide = (base: string, reading: string) =>
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText> EQ \\* jc0 \\* "Font:宋体" \\* hps12 </w:instrText></w:r>' +
+      '<w:r><w:instrText>\\o \\ad(\\s \\up 13(' +
+      reading +
+      '),' +
+      base +
+      ')</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: FOOTNOTE_P.replace('<w:r><w:t>正文</w:t></w:r>', guide('故乡', 'home town')),
+        extraRels: FOOTNOTES_REL,
+        extraParts: [
+          {
+            path: 'word/footnotes.xml',
+            xml: FOOTNOTES_XML.replace(
+              '<w:r><w:t>这是脚注正文</w:t></w:r>',
+              guide('城', 'city') + '<w:r><w:t>与</w:t></w:r>' + guide('村', 'village'),
+            ),
+            contentType:
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml',
+          },
+        ],
+      }),
+    )
+    const check = (parsed: typeof doc) => {
+      expect(parsed.blocks[0].type).toBe('paragraph')
+      const runs = parsed.blocks[0].runs!
+      expect(runs[0]).toMatchObject({ text: '故乡', ruby: { rt: 'home town' } })
+      expect(runs[0].ruby?.eqXml).toContain('fldChar')
+      expect(runs[1].noteRef).toEqual({ kind: 'footnote', id: '2' })
+      expect(parsed.footnotes?.[0].text).toBe('城与村')
+      expect(parsed.footnotes?.[0].richParas?.[0].map((r) => r.ruby?.rt)).toEqual([
+        'city',
+        undefined,
+        'village',
+      ])
+    }
+    check(doc)
+    const bytes = await saveDocx(doc, [
+      {
+        kind: 'generated',
+        block: { type: 'paragraph', runs: [...doc.blocks[0].runs!, { text: '。' }] },
+      },
+    ])
+    check(await parseDocx(bytes))
+
+    // Style changes leave the plain text identical. Preserve the untouched field.
+    const changed = doc.footnotes[0].richParas![0][0]
+    const xml = setRubyReadingStyleXml(changed.ruby!.xml, {
+      sizeHalfPoints: 17,
+      raiseHalfPoints: 29,
+      font: 'Arial',
+    })!
+    changed.ruby = { rt: changed.ruby!.rt, xml }
+    changed.editedGuide = 'eq'
+    const saved = await saveDocx(doc, originalOrder(doc), { footnotes: doc.footnotes })
+    const restored = (await parseDocx(saved)).footnotes[0]
+    const reread = restored.richParas![0]
+    expect(restored.text).toBe('城与村')
+    expect(rubyReadingStyleOf(reread[0].ruby!.xml)).toMatchObject({
+      font: 'Arial',
+      sizeHalfPoints: 17,
+      raiseHalfPoints: 29,
+    })
+    expect(reread[2].ruby?.eqXml).toContain('village')
+  })
+
   it('parses word/footnotes.xml and keeps the reference paragraph editable', async () => {
     const doc = await parseDocx(await buildFootnoteDocx())
     expect(doc.footnotes).toMatchObject([{ id: '2', text: '\u8fd9\u662f\u811a\u6ce8\u6b63\u6587' }])

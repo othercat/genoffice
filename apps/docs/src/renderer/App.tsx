@@ -137,6 +137,7 @@ import {
   type HfPictureEdit,
   type HfImage,
   type NoteInfo,
+  type NoteRun,
   type NoteProps,
   type NoteSeparator,
   type TextboxDisplay,
@@ -644,7 +645,13 @@ import { applyTextFx, textFillOf, textFillShownOf, textFxOf } from './editor/tex
 import { eaLayoutOf, fitTextOf, setEaLayout, setFitText, textStretch } from './editor/asian-layout'
 import { syncVerticalCellBoxes } from './editor/vertical-cell-boxes'
 import { HorizontalInVerticalDialog, TwoLinesInOneDialog } from './components/AsianLayoutDialogs'
-import { applyRuby, rubyTargetOf, type RubyTarget } from './editor/phonetic-guide'
+import {
+  applyNoteRuby,
+  applyRuby,
+  noteRubyTarget,
+  rubyTargetOf,
+  type RubyTarget,
+} from './editor/phonetic-guide'
 import { PropertiesDialog } from './components/PropertiesDialog'
 import type { ChartType } from './components/chart-types'
 import {
@@ -2159,9 +2166,12 @@ export function App() {
     kind: EqLayoutKind
     target: EqLayoutTarget
   } | null>(null)
-  const [phoneticGuide, setPhoneticGuide] = useState<{ editor: Editor; target: RubyTarget } | null>(
-    null,
-  )
+  const [phoneticGuide, setPhoneticGuide] = useState<
+    | (({ editor: Editor } | { kind: NoteKind; noteId: string; run: NoteRun }) & {
+        target: RubyTarget
+      })
+    | null
+  >(null)
   const [pictureDialog, setPictureDialog] = useState<{
     kind: PictureDialogKind
     dataUrl: string
@@ -6939,7 +6949,7 @@ export function App() {
                 (id) => editNote('footnote', id),
                 noteCols,
               )
-              notesKey = `${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${notesLeft.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.text}`).join('|')}:h${docHyphenationSig()}`
+              notesKey = `${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${notesLeft.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.richParas ? JSON.stringify(n.richParas) : n.text}`).join('|')}:h${docHyphenationSig()}`
               notesMetrics = {
                 ...notesMetrics,
                 marginBottom: metrics.marginBottom + fnH,
@@ -10270,6 +10280,39 @@ export function App() {
     }
   })()
 
+  // Capture before the note row's native double-click opens the plain text dialog.
+  const onGuideDoubleClick = (e: ReactMouseEvent) => {
+    const ruby = (e.target as HTMLElement).closest<HTMLElement>('ruby.doc-ruby')
+    if (!ruby || !editor?.isEditable) return
+    const row = ruby.closest<HTMLElement>('[data-note-row]')
+    if (row?.dataset.noteId) {
+      const kind = row.dataset.noteRow === 'endnote' ? 'endnote' : 'footnote'
+      const note = (kind === 'footnote' ? footnotes : endnotes).find(
+        (n) => n.id === row.dataset.noteId,
+      )
+      const paras = row.classList.contains('page-note')
+        ? note?.richParas
+        : noteRunsInView(revisionDisplay, note?.richParas)
+      const run = paras?.[Number(ruby.dataset.notePara)]?.[Number(ruby.dataset.noteRun)]
+      const target = run && noteRubyTarget(run)
+      if (!run || !target) return
+      setPhoneticGuide({ kind, noteId: row.dataset.noteId, run, target })
+    } else {
+      if (!ruby.parentNode || !editor.view.dom.contains(ruby)) return
+      const pos = editor.view.posAtDOM(
+        ruby.parentNode,
+        Array.prototype.indexOf.call(ruby.parentNode.childNodes, ruby),
+      )
+      if (pos < 0 || editor.state.doc.nodeAt(pos)?.type.name !== 'docRuby') return
+      editor.commands.setNodeSelection(pos)
+      const target = rubyTargetOf(editor.state)
+      if (!target) return
+      setPhoneticGuide({ editor, target })
+    }
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   // Word: double-clicking a picture only selects it (the press already did);
   // the image viewer stays on the context menu
   const onDocDoubleClick = useCallback((e: ReactMouseEvent) => {
@@ -12572,6 +12615,7 @@ export function App() {
                     className={docZoomClass}
                     onClick={onDocClick}
                     onContextMenu={onDocContextMenu}
+                    onDoubleClickCapture={onGuideDoubleClick}
                     onDoubleClick={onDocDoubleClick}
                     style={
                       multipage && mpLayout
@@ -13312,14 +13356,23 @@ export function App() {
           rt={phoneticGuide.target.rt}
           align={phoneticGuide.target.align}
           reading={phoneticGuide.target.reading}
-          onApply={namedApply('ribbonPhoneticGuide', (edit) =>
-            applyRuby(
+          onApply={namedApply('ribbonPhoneticGuide', (edit) => {
+            if ('run' in phoneticGuide) {
+              const { kind, noteId, run } = phoneticGuide
+              const setList = kind === 'footnote' ? setFootnotes : setEndnotes
+              setList((list) =>
+                list.map((note) => (note.id === noteId ? applyNoteRuby(note, run, edit) : note)),
+              )
+              setNotesDirty(true)
+              return true
+            }
+            return applyRuby(
               phoneticGuide.editor,
               phoneticGuide.target,
               edit,
               doc?.parsed.docDefaults?.eastAsiaLang ?? RUBY_LANGS[lang] ?? 'zh-CN',
-            ),
-          )}
+            )
+          })}
           onClose={() => setPhoneticGuide(null)}
         />
       )}

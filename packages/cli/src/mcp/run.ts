@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { runCli } from '../cli'
@@ -111,8 +111,11 @@ export interface ImageBlock {
   mimeType: 'image/png'
 }
 
-const MAX_IMAGES = 12
-const MAX_IMAGE_BYTES = 6 * 1024 * 1024
+// A mostly white page can be tiny on disk yet require tens of megabytes
+// once decoded. Bound both the client raster and the base64 transport.
+const MAX_IMAGES = 4
+const MAX_IMAGE_BYTES = 768 * 1024
+const MAX_IMAGE_PIXELS = 4 * 1024 * 1024
 
 /**
  * The rendered PNGs a result lists (`detail.files[].path` and
@@ -124,23 +127,37 @@ export function imageBlocks(ok: JsonOk): { images: ImageBlock[]; omitted: number
   const files = [
     ...((ok.detail?.files as unknown[] | undefined) ?? []),
     ...((ok.detail?.previews as unknown[] | undefined) ?? []),
-  ].filter((f): f is { path: string } => {
+  ].filter((f): f is { path: string; width?: number; height?: number } => {
     return !!f && typeof f === 'object' && typeof (f as { path?: unknown }).path === 'string'
   })
   const images: ImageBlock[] = []
   let bytes = 0
+  let pixels = 0
   let omitted = 0
   for (const f of files) {
     if (!f.path) continue
-    if (images.length >= MAX_IMAGES) {
+    const area = (f.width ?? 0) * (f.height ?? 0)
+    if (images.length >= MAX_IMAGES || pixels + area > MAX_IMAGE_PIXELS) {
       omitted++
       continue
     }
-    const buf = readFileSync(f.path)
+    let buf: Buffer
+    try {
+      if (bytes + statSync(f.path).size > MAX_IMAGE_BYTES) {
+        omitted++
+        continue
+      }
+      buf = readFileSync(f.path)
+    } catch {
+      // Another process can move an output before the optional attachment is read.
+      omitted++
+      continue
+    }
     if (bytes + buf.byteLength > MAX_IMAGE_BYTES) {
       omitted++
       continue
     }
+    pixels += area
     bytes += buf.byteLength
     images.push({ type: 'image', data: buf.toString('base64'), mimeType: 'image/png' })
   }

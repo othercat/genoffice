@@ -1,6 +1,3 @@
-// A failed run marks the error bubble with a "Sign in to Genspark" button only
-// when Genspark is the active provider — a BYOK user's failure (their own
-// provider's rate limit, say) must not advertise a Genspark sign-in (genoffice#1948).
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -141,7 +138,7 @@ describe('AI error bubble sign-in button', () => {
     }
   })
 
-  it('offers the sign-in button when Genspark is the provider', async () => {
+  it('does not offer sign-in or query the retired service on a Codex failure', async () => {
     const editor = createEditor()
     try {
       let listener: ChunkListener | null = null
@@ -162,7 +159,7 @@ describe('AI error bubble sign-in button', () => {
         createElement(AiPanel, {
           editor,
           blocks: [],
-          settings: settingsWith('genspark'),
+          settings: settingsWith('codex'),
           open: true,
           onExpand: () => {},
           onCollapse: () => {},
@@ -180,68 +177,8 @@ describe('AI error bubble sign-in button', () => {
         await flush()
       })
       expect(container.querySelector('.ai-msg-error')).not.toBeNull()
-      expect(container.querySelector('.ai-login-btn')).not.toBeNull()
-      act(() => mounted.root.unmount())
-    } finally {
-      editor.destroy()
-      delete (window as unknown as Record<string, unknown>).desktop
-    }
-  })
-
-  // The browser-approved login lands without anything navigating back to the
-  // app: the main process broadcasts it, and the panel must retire the inline
-  // sign-in button on the spot (the only confirmation an editor view gives).
-  it('retires the sign-in button when the login lands', async () => {
-    const editor = createEditor()
-    try {
-      let listener: ChunkListener | null = null
-      let loginLanded: (() => void) | null = null
-      ;(window as unknown as Record<string, unknown>).desktop = {
-        aiGskStatus: vi.fn(async () => ({ loggedIn: false })),
-        onAiStream: (l: ChunkListener) => {
-          listener = l
-          return () => {
-            listener = null
-          }
-        },
-        onGskLoginLanded: (handler: () => void) => {
-          loginLanded = handler
-          return () => {
-            loginLanded = null
-          }
-        },
-        aiStream: vi.fn(async (request: { requestId: string }) => {
-          listener?.({ requestId: request.requestId, type: 'error', error: 'HTTP 429: rate limit' })
-        }),
-        aiStreamCancel: vi.fn(async () => {}),
-      }
-      const mounted = mount(
-        createElement(AiPanel, {
-          editor,
-          blocks: [],
-          settings: settingsWith('genspark'),
-          open: true,
-          onExpand: () => {},
-          onCollapse: () => {},
-        }),
-      )
-      const container = mounted.container
-      const textarea = container.querySelector<HTMLTextAreaElement>('.ai-input-box textarea')!
-      typeInto(textarea, 'summarize this')
-      const send = container.querySelector<HTMLButtonElement>('.ai-send-btn')!
-      await act(async () => {
-        send.click()
-        await flush()
-        await flush()
-        await flush()
-        await flush()
-      })
-      expect(container.querySelector('.ai-login-btn')).not.toBeNull()
-      await act(async () => {
-        loginLanded?.()
-        await flush()
-      })
       expect(container.querySelector('.ai-login-btn')).toBeNull()
+      expect(window.desktop.aiGskStatus).not.toHaveBeenCalled()
       act(() => mounted.root.unmount())
     } finally {
       editor.destroy()

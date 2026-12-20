@@ -33,7 +33,6 @@ import {
   type AiTokenUsageView,
 } from '@genoffice/ui'
 import type { AiSettings } from '@genoffice/ai-provider'
-import { activeProvider } from '@genoffice/ai-provider/browser'
 import type { ChatMessage, ChatMeta, ProjectApi } from '@genoffice/project-store'
 import { useI18n } from './locale'
 import type { AttachmentAddResult } from '../../shared/home-api'
@@ -207,8 +206,6 @@ export function KbAskPanel({
   const [corpusFiles, setCorpusFiles] = useState<KbFileInfo[]>([])
   /** whether the file list under the header is open */
   const [corpusOpen, setCorpusOpen] = useState(false)
-  const [gskEmail, setGskEmail] = useState<string | null>(null)
-  const [provider, setProvider] = useState<string | null>(null)
   const corpusRef = useRef<KbFileInfo[]>([])
   /** the @ token open at the end of the draft (null when none is being typed) */
   const mention = useMemo(() => mentionToken(draft), [draft])
@@ -373,7 +370,6 @@ export function KbAskPanel({
       .aiGetSettings()
       .then((settings) => {
         settingsRef.current = settings
-        setProvider(activeProvider(settings))
       })
       .catch(() => undefined)
   }
@@ -385,7 +381,6 @@ export function KbAskPanel({
       getSettings: () => window.aiOffice.aiGetSettings(),
       setSettings: (settings) => window.aiOffice.setAiSettings(settings),
       onSettingsChanged: (handler) => window.aiOffice.onAiSettingsChanged(handler),
-      gskLoggedIn: () => window.aiOffice.aiGskStatus().then((s) => !!s.loggedIn),
       openModelSettings: onOpenModelSettings,
     }),
     [onOpenModelSettings],
@@ -416,10 +411,6 @@ export function KbAskPanel({
       .then(applyCorpus)
       .catch(() => applyCorpus([]))
     refreshSettings()
-    void window.aiOffice
-      .aiGskStatus()
-      .then((status) => setGskEmail(status.loggedIn ? (status.email ?? '') : null))
-      .catch(() => undefined)
     const cliSkill = createCliSkill({
       context: () => cliContextRef.current,
       run: (request) =>
@@ -1026,9 +1017,6 @@ export function KbAskPanel({
           <IconInfo />
           {t('askNoSave')}
         </p>
-      )}
-      {gskEmail === null && provider === 'genspark' && (
-        <p className="kb-ask-login">{t('askNeedsLogin')}</p>
       )}
       {attachNotice && (
         <p className="kb-ask-notice" role="status">

@@ -80,6 +80,43 @@ function replaceInRuns(runs: NoteRun[], find: string, replace: string, matchCase
   return hits.length
 }
 
+/** Keep matching runs (including whole EQ fields) when the plain note dialog
+ * changes the words around a reading. Stale runs would hide the new text and
+ * overwrite it on save, since a plain w:t patch cannot see the base of an EQ. */
+export function withNoteText(note: NoteInfo, text: string): NoteInfo {
+  if (note.text === text) return note
+  const paras = note.richParas
+  if (!paras?.some((p) => p.some((r) => r.ruby || r.editedGuide))) return { ...note, text }
+  const richParas = text.split('\n').map((line, i) => {
+    const runs = paras[i] ?? []
+    if (runs.map((r) => r.text).join('') === line) return runs
+    const next: NoteRun[] = []
+    let cursor = 0
+    let style: NoteRun | undefined
+    const addText = (value: string) => {
+      if (value) next.push({ ...style, text: value, ruby: undefined, editedGuide: undefined })
+    }
+    for (const run of runs) {
+      if (!run.text) {
+        next.push(run)
+        continue
+      }
+      const at = line.indexOf(run.text, cursor)
+      if (at < 0) {
+        style = run
+        continue
+      }
+      addText(line.slice(cursor, at))
+      next.push(run)
+      cursor = at + run.text.length
+      style = run
+    }
+    addText(line.slice(cursor))
+    return next
+  })
+  return { ...note, text, richParas }
+}
+
 /**
  * The note with `find` swapped for `replace` throughout (findReplace semantics). Display runs are
  * patched in place when they agree with the text; otherwise the plain text alone carries the
@@ -94,6 +131,8 @@ export function editNoteText(
   const count = occurrences(note.text, find, matchCase).length
   if (count === 0) return { note, count }
   const next: NoteInfo = { ...note, text: replaceAll(note.text, find, replace, matchCase) }
+  if (note.richParas?.some((p) => p.some((r) => r.ruby || r.editedGuide)))
+    return { note: withNoteText(note, next.text), count }
   // runs are per paragraph: a match or replacement crossing a paragraph break cannot be patched in them
   if (note.richParas && !find.includes('\n') && !replace.includes('\n')) {
     const richParas = note.richParas.map((runs) => runs.map((r) => ({ ...r })))

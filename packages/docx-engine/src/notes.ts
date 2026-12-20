@@ -1,5 +1,6 @@
 import { applyLinkFieldEdits, blockLinkFields } from './link-fields'
 import { decodeEntities } from './parse-xml-text'
+import { eqRubyOf, inlineEqFieldResults, replaceEqFields } from './eq-field'
 import { applyRevisionResolutions } from './revision-xml'
 import { patchParagraphTexts } from './text-patch'
 import type { NoteInfo, NoteRun, NoteSeparator } from './types'
@@ -208,6 +209,9 @@ function noteEntryPlainText(innerXml: string): string {
 }
 
 function notePlainText(xml: string): string {
+  // Word stores legacy readings in the instruction, with no cached w:t.
+  // Native readings live in w:rt and must not be counted as base text.
+  xml = inlineEqFieldResults(xml, true).replace(/<w:rt>[\s\S]*?<\/w:rt>/g, '')
   const texts: string[] = []
   const re = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g
   let m: RegExpExecArray | null
@@ -224,8 +228,36 @@ function separatorEntries(kind: NoteKind): string {
   )
 }
 
+/** Keep the note's paragraph properties, bookmarks and unedited fields. A legacy
+ * guide becomes native ruby only when its settings or text were changed. */
+function patchNoteGuides(xml: string, paragraphs: NoteRun[][]): string {
+  const native: NoteRun[] = []
+  const legacy: NoteRun[] = []
+  for (const run of paragraphs.flat()) {
+    if (!run.ruby && !run.editedGuide) continue
+    const kind = run.editedGuide ?? (run.ruby?.eqXml ? 'eq' : 'ruby')
+    if (kind === 'eq') legacy.push(run)
+    else native.push(run)
+  }
+  const content = (run: NoteRun) =>
+    run.ruby?.xml ?? '<w:t xml:space="preserve">' + escapeXmlText(run.text) + '</w:t>'
+  let i = 0
+  const patched = xml.replace(/<w:ruby\b[^>]*>[\s\S]*?<\/w:ruby>/g, (original) => {
+    const run = native[i++]
+    return run?.editedGuide ? content(run) : original
+  })
+  let j = 0
+  return replaceEqFields(patched, (instr, rPr) => {
+    if (!eqRubyOf(instr)) return undefined
+    const run = legacy[j++]
+    return run?.editedGuide ? '<w:r>' + rPr + content(run) + '</w:r>' : undefined
+  })
+}
+
 /** one rich display run → run XML (size/font/bold…; save-side of NoteRun) */
 function noteRunXml(run: NoteRun): string {
+  if (run.ruby?.eqXml) return run.ruby.eqXml
+  if (run.ruby) return '<w:r>' + run.ruby.xml + '</w:r>'
   const props: string[] = []
   const fonts: string[] = []
   if (run.fontAscii) {
@@ -420,11 +452,22 @@ export function buildNotesXml(
       }
       // a field's instruction is no text of the note: the edit stands whatever was typed
       if (n.linkFieldEdits) orig = { ...orig, xml: applyLinkFieldEdits(orig.xml, n.linkFieldEdits) }
+      if (n.richParas?.some((para) => para.some((run) => run.editedGuide))) {
+        const xml = patchNoteGuides(orig.xml, n.richParas)
+        orig = { xml, text: noteEntryPlainText(xml) }
+      }
       if (orig.text === n.text) return orig.xml
       const patched = patchParagraphTexts(orig.xml, n.text, {
         stripFirstParaLeadingSpace: true,
       })
-      return patched ?? noteEntryXml(kind, n, revAttrs)
+      // A plain w:t patch cannot see an EQ base. Never duplicate the base
+      // by inserting it as text alongside the original field.
+      if (
+        patched &&
+        (!/<w:(?:ruby|instrText)\b/.test(orig.xml) || noteEntryPlainText(patched) === n.text)
+      )
+        return patched
+      return noteEntryXml(kind, n, revAttrs)
     })
     .join('')
   return (

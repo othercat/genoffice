@@ -4497,6 +4497,7 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       : run.math.omml
   }
   // atomic phonetic guide: the <w:ruby> fragment re-wrapped in a run
+  if (run.ruby?.eqXml) return run.ruby.eqXml
   if (run.ruby) return `<w:r>${rubyWithBaseFormat(run, insideLink)}</w:r>`
   // enclosed or combined characters: the EQ field's own runs
   if (run.eqLayout) return eqLayoutFieldXml(run, insideLink)

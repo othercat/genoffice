@@ -85,8 +85,9 @@ function installApi(settings: AiSettings): void {
     githubStars: async () => null,
     getAiProviders: () => [
       {
-        id: 'genspark',
-        label: 'Genspark',
+        id: 'codex',
+        needsCliPath: true,
+        label: 'Codex CLI',
         models: [],
         defaultModel: '',
         keyPlaceholder: 'k',
@@ -125,16 +126,7 @@ async function openAiPane(): Promise<void> {
         LocaleProvider,
         { initial: 'en' },
         createElement(SettingsModal, {
-          status: null,
-          loggingOut: false,
-          loginWaiting: false,
-          loginUrl: null,
-          urlCopied: false,
-          onOpenLoginUrl: vi.fn(),
-          onCopyLoginUrl: vi.fn(),
           onClose: vi.fn(),
-          onLogin: vi.fn(),
-          onLogout: vi.fn(),
         }),
       ),
     )
@@ -219,6 +211,44 @@ async function pickProvider(label: string): Promise<void> {
   ).find((button) => button.textContent?.includes(label))
   await click(option!)
 }
+
+describe('Codex connection test', () => {
+  it('uses the visible live default and the current unsaved executable, including spaces', async () => {
+    installApi(storedSettings({ provider: 'custom' }))
+    const models = vi.fn(async () => ({ models: ['live-default'], defaultModel: 'live-default' }))
+    const test = vi.fn(async () => ({ ok: true as const, content: 'OK' }))
+    Object.assign(window.aiOffice, { getCodexModels: models, testAiSettings: test })
+    await openAiPane()
+    expect(models).not.toHaveBeenCalled()
+    await pickProvider('Codex CLI')
+    expect(models).toHaveBeenCalledWith('')
+    const button = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === 'Test connection',
+    )!
+    await click(button)
+    expect(test).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'codex',
+        providers: expect.objectContaining({
+          codex: expect.objectContaining({ model: 'live-default', cliPath: '' }),
+        }),
+      }),
+    )
+    const path = field('set-ai-cli-path')
+    await type(path, '/custom ')
+    expect(path.value).toBe('/custom ')
+    await type(path, '/custom bin/codex')
+    await click(button)
+    expect(test).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        providers: expect.objectContaining({
+          codex: expect.objectContaining({ cliPath: '/custom bin/codex' }),
+        }),
+      }),
+    )
+    expect(setAiSettings).not.toHaveBeenCalled()
+  })
+})
 
 // ── 1. it never writes settings ───────────────────────────
 
@@ -408,8 +438,8 @@ describe('the fold', () => {
     await answer(0, ['alpha', 'beta'])
     expect(modelBox()).toBeNull()
 
-    await pickProvider('Genspark')
-    expect(modelBox()).not.toBeNull() // genspark still has no model list
+    await pickProvider('Codex CLI')
+    expect(modelBox()).not.toBeNull() // Codex still has no model list
   })
 })
 
@@ -417,14 +447,14 @@ describe('the fold', () => {
 
 describe('scope', () => {
   it('does not probe a saved endpoint while another provider is selected', async () => {
-    installApi(storedSettings({ provider: 'genspark' }))
+    installApi(storedSettings({ provider: 'codex' }))
     await openAiPane()
     await tick()
     expect(calls).toEqual([])
   })
 
   it('probes as soon as the provider dropdown switches to the endpoint', async () => {
-    installApi(storedSettings({ provider: 'genspark' }))
+    installApi(storedSettings({ provider: 'codex' }))
     await openAiPane()
     await tick()
     expect(calls).toEqual([])
@@ -547,7 +577,7 @@ describe('request discipline', () => {
     await tick()
     expect(calls).toHaveLength(1) // out, and holding
 
-    await pickProvider('Genspark')
+    await pickProvider('Codex CLI')
     await answer(0, ['alpha', 'beta']) // the endpoint answers too late to matter
 
     await pickProvider('Custom')

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { RUBY_ALIGNS, type RubyAlign } from '@genoffice/docx-engine'
 import { RUBY_BASE_MAX, type RubyEdit, type RubyReading } from '../editor/phonetic-guide'
+import { cssAnnotationFontFamily } from '../text-layout/font-rules/css-chains'
 import { fontFamiliesFor } from '../font-list'
-import { cssFontFamily } from '../text-layout/font-rules/css-chains'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 import { defaultReading, offersDefaultReading } from './phonetic-default-reading'
@@ -192,10 +192,22 @@ export function PhoneticGuideDialog({
             />
           </label>
         </div>
-        <div className="phonetic-guide-preview">
+        <div
+          className="phonetic-guide-preview"
+          style={{ paddingTop: 'calc(8px + ' + offsetPt + 'pt)' }}
+        >
           <ruby className="doc-ruby" data-ruby-align={placement || undefined}>
             {placement === 'right' ? <span className="doc-ruby-base">{baseText}</span> : baseText}
-            <rt style={font ? { fontFamily: cssFontFamily(font) } : undefined}>{reading}</rt>
+            <rt
+              style={{
+                fontFamily: cssAnnotationFontFamily(font, undefined, reading),
+                fontSize: sizePt + 'pt',
+                position: 'relative',
+                bottom: offsetPt + 'pt',
+              }}
+            >
+              {reading}
+            </rt>
           </ruby>
         </div>
         <div className="modal-actions">

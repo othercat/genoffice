@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { assertAllowed, readInput, type PathContext } from '../fs'
 import { CliError, EXIT } from '../result'
-import { exportViaApp } from './app-export'
+import { exportPreviewPdf } from './app-export'
 import { forEachRasterizedPage } from './slide-spec'
 
 /** Documents the app can print to PDF, plus PDF itself (rasterized directly). */
@@ -77,7 +77,7 @@ export async function renderToPngs(
   }
   const tmpPdf = ext === 'pdf' ? null : join(tmpdir(), `genoffice-render-${randomUUID()}.pdf`)
   try {
-    if (tmpPdf) await exportViaApp(path, 'pdf', tmpPdf, { env: ctx.env, log: opts.log })
+    if (tmpPdf) await exportPreviewPdf(path, tmpPdf, { env: ctx.env, log: opts.log })
     const stem = basename(path, extname(path))
     const files: RenderedFile[] = []
     // each page is written as soon as it is rendered, so only one PNG is held

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createIpcTransport, streamText } from '@genoffice/agent-core'
 import type { Lang } from '@genoffice/i18n'
 import {
@@ -8,7 +8,6 @@ import {
   GensparkChat,
   GensparkComposer,
   GensparkEmptyState,
-  GensparkLoginButton,
   GensparkPanel,
   GensparkRetryIcon,
   IconSidebarCollapse,
@@ -64,7 +63,6 @@ const WHY: Record<RejectReason, StringKey> = {
 
 interface FailedRequest extends Request {
   error: string
-  needsLogin: boolean
 }
 
 interface Message {
@@ -104,7 +102,6 @@ export function AiPanel({
       getSettings: api.getSettings,
       setSettings: api.setSettings,
       onSettingsChanged: api.onSettingsChanged,
-      gskLoggedIn: async () => (await api.gskStatus()).loggedIn,
       openModelSettings: hasModelSettings ? api.openModelSettings : undefined,
     }),
     [api, hasModelSettings],
@@ -112,48 +109,15 @@ export function AiPanel({
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState<Message[]>([])
   const [scope, setScope] = useState<'auto' | 'board' | 'none'>('auto')
-  const [waitingForLogin, setWaitingForLogin] = useState(false)
   const [busy, setBusy] = useState(false)
   const [receiving, setReceiving] = useState(false)
   const [pendingPrompt, setPendingPrompt] = useState('')
-  const [error, setError] = useState('')
   const [failed, setFailed] = useState<FailedRequest>()
   const run = useRef<AbortController | null>(null)
   const input = useRef<HTMLTextAreaElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
   const selectionScope = selection.size > 0
   const sendScope = scope === 'auto' ? (selectionScope ? 'selection' : 'board') : scope
-
-  const refreshStatus = useCallback(async () => {
-    try {
-      const result = await api.gskStatus()
-      if (result.loggedIn) setWaitingForLogin(false)
-      return result.loggedIn
-    } catch {
-      return undefined
-    }
-  }, [api])
-
-  useEffect(() => {
-    if (!open) return
-    void refreshStatus()
-    window.addEventListener('focus', refreshStatus)
-    const unsubscribe = api.onSettingsChanged(() => void refreshStatus())
-    return () => {
-      unsubscribe()
-      window.removeEventListener('focus', refreshStatus)
-    }
-  }, [api, open, refreshStatus])
-
-  useEffect(() => {
-    if (!open || !waitingForLogin) return
-    const poll = window.setInterval(() => void refreshStatus(), 1500)
-    const timeout = window.setTimeout(() => setWaitingForLogin(false), 180000)
-    return () => {
-      window.clearInterval(poll)
-      window.clearTimeout(timeout)
-    }
-  }, [open, waitingForLogin, refreshStatus])
 
   useEffect(
     () => () => {
@@ -171,17 +135,6 @@ export function AiPanel({
     if (open && body) body.scrollTop = body.scrollHeight
   }, [open, receiving, history, pendingPrompt, failed])
 
-  async function login() {
-    setError('')
-    setWaitingForLogin(true)
-    try {
-      await api.gskLogin()
-    } catch {
-      setWaitingForLogin(false)
-      setError(t('aiSignInFailed'))
-    }
-  }
-
   async function send(retry?: Request) {
     const prompt = retry?.prompt ?? draft.trim().slice(0, 2000)
     if (!prompt || run.current) return
@@ -195,27 +148,19 @@ export function AiPanel({
     setBusy(true)
     setPendingPrompt(prompt)
     setFailed(undefined)
-    setError('')
     setReceiving(false)
-    const fail = (message: string, needsLogin = false) =>
-      setFailed({ ...request, error: message, needsLogin })
-    const signInMessage = t('aiSignedOut')
+    const fail = (message: string) => setFailed({ ...request, error: message })
     try {
       const settings = await api.getSettings()
-      if (controller.signal.aborted) return
-      if (settings.provider === 'genspark' && (await refreshStatus()) === false) {
-        if (!controller.signal.aborted) fail(signInMessage, true)
-        return
-      }
       if (controller.signal.aborted) return
       const transport = createIpcTransport({
         onStream: api.onStream,
         start: api.stream,
         cancel: (requestId) => void api.cancel(requestId).catch(() => {}),
         getSettings: () => settings,
-        unknownErrorText: () => t('aiRequestFailed'),
-        timeoutErrorText: () => t('aiTimeout'),
-        creditsErrorText: () => t('aiCredits'),
+        unknownErrorText: () => t('aiRequestFailed').replace('Genspark', 'AI'),
+        timeoutErrorText: () => t('aiTimeout').replace('Genspark', 'AI'),
+        creditsErrorText: () => t('aiRequestFailed').replace('Genspark', 'AI'),
       })
       const result = await streamText({
         transport,
@@ -228,16 +173,13 @@ export function AiPanel({
       })
       if (controller.signal.aborted) return
       if (result.status !== 'complete') {
-        const stillSignedIn = settings.provider === 'genspark' ? await refreshStatus() : undefined
-        if (controller.signal.aborted) return
-        if (stillSignedIn === false) fail(signInMessage, true)
-        else fail(result.error ?? t('aiIncomplete'))
+        fail(result.error ?? t('aiIncomplete').replace('Genspark', 'AI'))
         return
       }
       const reply = parseBoardReply(result.text)
       setHistory((last) => [...last, { prompt, reply, ids: request.ids }])
     } catch {
-      if (!controller.signal.aborted) fail(t('aiUnreadable'))
+      if (!controller.signal.aborted) fail(t('aiUnreadable').replace('Genspark', 'AI'))
     } finally {
       if (run.current === controller) {
         run.current = null
@@ -264,7 +206,6 @@ export function AiPanel({
     setReceiving(false)
     setHistory([])
     setFailed(undefined)
-    setError('')
     setDraft('')
     input.current?.focus()
   }
@@ -274,8 +215,8 @@ export function AiPanel({
       className="whiteboard-ai"
       data-side={side}
       hidden={!open}
-      title="Genspark"
-      aria-label="Genspark AI"
+      title="Agent"
+      aria-label="Agent"
       actions={
         <>
           <AiPanelSideButton lang={lang} onMove={api.setPanelSide} />
@@ -306,13 +247,7 @@ export function AiPanel({
         {history.length === 0 && !busy && !failed && (
           <GensparkEmptyState
             title={t('aiEmptyTitle')}
-            body={
-              <>
-                {t('aiEmptyHintTopic')}
-                <br />
-                {t('aiEmptyHintHelp')}
-              </>
-            }
+            body={<>{t('aiEmptyHintTopic')}</>}
             prompts={[
               {
                 label: t('aiPromptBrainstorm'),
@@ -418,11 +353,6 @@ export function AiPanel({
               <div className="ai-msg-error" role="alert">
                 {failed.error}
               </div>
-              {failed.needsLogin && (
-                <GensparkLoginButton disabled={waitingForLogin} onClick={() => void login()}>
-                  {waitingForLogin ? t('aiWaitingSignIn') : t('aiSignIn')}
-                </GensparkLoginButton>
-              )}
               <div className="ai-msg-toolbar">
                 <button
                   className="ai-msg-tool-btn"
@@ -437,11 +367,6 @@ export function AiPanel({
             </div>
           </>
         )}
-        {error && (
-          <div className="ai-msg ai-msg-assistant ai-msg-error" role="alert">
-            {error}
-          </div>
-        )}
       </GensparkChat>
       <div className="ai-composer">
         <GensparkComposer
@@ -449,7 +374,7 @@ export function AiPanel({
           busy={busy}
           textareaRef={input}
           placeholder={t('aiPlaceholder')}
-          ariaLabel={t('aiAsk')}
+          ariaLabel="Agent"
           hintIdle={t('aiHintIdle')}
           hintBusy={t('aiGenerating')}
           sendLabel={t('aiSend')}

@@ -39,7 +39,7 @@ export const DEFAULT_AI_PANEL_PREFS: AiPanelPrefs = {
   fontSize: 'default',
   customFontSize: AI_FONT_BASE_PX,
   spellcheck: true,
-  openInNewDocs: true,
+  openInNewDocs: false,
   showAiSidebar: true,
   showAiAskTrigger: true,
 }

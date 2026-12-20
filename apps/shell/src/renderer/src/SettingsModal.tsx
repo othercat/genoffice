@@ -51,17 +51,11 @@ import type {
 } from '@genoffice/ai-provider'
 import { useI18n } from './locale'
 import type { StringKey, TFunc } from './locale'
-import type {
-  AccountStatus,
-  AiCatalogEntry,
-  AuthorNameSetting,
-  DocTheme,
-  UiTheme,
-} from '../../shared/home-api'
+import type { AiCatalogEntry, AuthorNameSetting, DocTheme, UiTheme } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
 import { FoundSkills } from './FoundSkills'
-import { CountUp, useSlidingIndicator } from './settings-fx'
+import { useSlidingIndicator } from './settings-fx'
 import {
   MEASUREMENT_UNITS,
   isMeasurementUnit,
@@ -76,7 +70,6 @@ const UNIT_LABEL_KEYS = {
   pt: 'setUnitPt',
   pi: 'setUnitPi',
 } as const satisfies Record<MeasurementUnit, string>
-import { PersonIcon } from './PersonIcon'
 import './settings.css'
 import './settings-skin.css'
 import './settings-fx.css'
@@ -140,14 +133,6 @@ const CHANNEL_OPTIONS = [
   { value: 'beta', labelKey: 'channelBeta' },
 ] as const satisfies readonly { value: 'stable' | 'beta'; labelKey: StringKey }[]
 
-/** GitHub-style abbreviated stargazer count (2591 → "2.6k") — the number is
- * social proof, not a metric; the cached/exact value would only look stale */
-function formatStars(n: number): string {
-  if (n < 1000) return String(n)
-  const k = n / 1000
-  return `${k >= 100 ? Math.round(k) : (Math.round(k * 10) / 10).toString().replace(/\.0$/, '')}k`
-}
-
 /** px stepper for the custom AI panel text size; in-range values apply live,
  * out-of-range or partial input is clamped on blur */
 function CustomFontSizeInput({
@@ -200,11 +185,9 @@ function CustomFontSizeInput({
   )
 }
 
-export type SectionId =
-  'account' | 'aiModel' | 'aiMedia' | 'general' | 'integrations' | 'skills' | 'about'
+export type SectionId = 'aiModel' | 'aiMedia' | 'general' | 'integrations' | 'skills' | 'about'
 
 const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
-  { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
   { id: 'general', labelKey: 'setSecGeneral' },
@@ -244,19 +227,6 @@ function SectionIcon({ id }: { id: SectionId }) {
           strokeLinejoin="round"
         />
         <circle cx="10.5" cy="6" r="1.1" fill="currentColor" />
-      </svg>
-    )
-  }
-  if (id === 'account') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle cx="8" cy="5.2" r="2.9" stroke="currentColor" strokeWidth="1.3" />
-        <path
-          d="M2.7 13.6a5.5 5.5 0 0 1 10.6 0"
-          stroke="currentColor"
-          strokeWidth="1.3"
-          strokeLinecap="round"
-        />
       </svg>
     )
   }
@@ -363,9 +333,12 @@ function AiModelPane({ t }: { t: TFunc }) {
   /** free-typed value of the output-cap field; committed (and clamped) on blur */
   const [maxTokensDraft, setMaxTokensDraft] = useState<string | null>(null)
 
+  const catalogSeq = useRef(0)
   const refreshCodexModels = useCallback(async (cliPath = '', selectedModel = '') => {
     if (!window.aiOffice.getCodexModels) return
+    const seq = ++catalogSeq.current
     const live = await window.aiOffice.getCodexModels(cliPath)
+    if (seq !== catalogSeq.current) return
     setCatalog((current) =>
       current.map((entry) => {
         if (entry.id !== 'codex') return entry
@@ -393,17 +366,9 @@ function AiModelPane({ t }: { t: TFunc }) {
         setTesting(false)
         setTestResult(null)
         setSaved(false)
-        // The switch is disabled with genspark, so never present it stranded
-        // off. Display-only: s.provider may be the activeProvider fallback for
-        // a half-configured BYOK selection, so writing anything back here would
-        // clobber the stored choice — the main process heals a genuine legacy
-        // genspark+off file itself, judged on the raw stored provider.
-        if (s.provider === 'genspark' && s.gskToolsEnabled === false) {
-          s = { ...s, gskToolsEnabled: true }
-        }
         setSettings(s)
         const codex = s.providers.codex
-        if (codex) {
+        if (s.provider === 'codex' && codex) {
           void refreshCodexModels(codex.cliPath ?? '', codex.model).catch(() => undefined)
         }
       })
@@ -422,7 +387,7 @@ function AiModelPane({ t }: { t: TFunc }) {
   // endpoint itself. Keyed on the catalog's `needsBaseUrl` flag rather than on
   // the literal 'custom' id, so it follows the slot rather than the name, and
   // stays a no-op while any other provider is selected — a local server saved
-  // months ago is never contacted while Genspark is in use. Aggregators flagged
+  // months ago is never contacted while another provider is in use. Aggregators flagged
   // `liveModels` (OpenRouter) join in at their default address, their shipped
   // list standing in until the catalog answers.
   const liveEntry = catalog.find(
@@ -520,10 +485,11 @@ function AiModelPane({ t }: { t: TFunc }) {
     baseUrl: undefined,
     cliPath: undefined,
   }
-  const isGenspark = provider === 'genspark'
   const isCodex = provider === 'codex'
 
   const touch = () => {
+    testSeqRef.current += 1
+    setTesting(false)
     setDirty(true)
     setSaved(false)
     setTestResult(null)
@@ -622,12 +588,11 @@ function AiModelPane({ t }: { t: TFunc }) {
     touch()
   }
   const selectProvider = (id: AiSettings['provider']) => {
-    // cloud tools cannot be off with genspark (chat runs through gsk anyway)
-    setSettings({
-      ...settings,
-      provider: id,
-      ...(id === 'genspark' ? { gskToolsEnabled: true } : {}),
-    })
+    setSettings({ ...settings, provider: id })
+    if (id === 'codex') {
+      const codex = settings.providers.codex
+      void refreshCodexModels(codex?.cliPath, codex?.model).catch(() => undefined)
+    }
     touch()
   }
   const save = () => {
@@ -661,7 +626,14 @@ function AiModelPane({ t }: { t: TFunc }) {
     setTesting(true)
     setTestResult(null)
     window.aiOffice
-      .testAiSettings?.(settings)
+      .testAiSettings?.(
+        isCodex && !config.model && meta?.defaultModel
+          ? {
+              ...settings,
+              providers: { ...settings.providers, codex: { ...config, model: meta.defaultModel } },
+            }
+          : settings,
+      )
       .then((r) => {
         if (seq !== testSeqRef.current) return
         setTestResult(r ?? { ok: false })
@@ -725,9 +697,7 @@ function AiModelPane({ t }: { t: TFunc }) {
           onPick={(v) => selectProvider(v as AiSettings['provider'])}
         />
       </div>
-      <div className="set-field-desc set-ai-note">
-        {isGenspark ? t('setAiGensparkHint') : isCodex ? t('setAiCodexHint') : t('setAiByokNote')}
-      </div>
+      {isCodex && <div className="set-field-desc set-ai-note">{t('setAiCodexHint')}</div>}
       {meta?.needsBaseUrl && (
         <>
           <div className="set-field">
@@ -853,14 +823,17 @@ function AiModelPane({ t }: { t: TFunc }) {
             placeholder={t('setAiCodexAutoPlaceholder')}
             spellCheck={false}
             autoComplete="off"
-            onChange={(e) => updateConfig({ cliPath: e.target.value.trim() })}
+            onChange={(e) => {
+              catalogSeq.current += 1
+              updateConfig({ cliPath: e.target.value })
+            }}
             onBlur={(e) => {
               const cliPath = e.target.value.trim()
               void refreshCodexModels(cliPath, config.model).catch(() => undefined)
             }}
           />
         </div>
-      ) : !isGenspark ? (
+      ) : (
         <>
           <div className="set-field">
             <div className="set-field-text">
@@ -1108,7 +1081,7 @@ function AiModelPane({ t }: { t: TFunc }) {
             </>
           )}
         </>
-      ) : null}
+      )}
       <div className="set-field">
         <div className="set-field-text">
           <div className="set-field-stack">
@@ -1128,26 +1101,6 @@ function AiModelPane({ t }: { t: TFunc }) {
           value={maxTokensDraft ?? String(settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)}
           onChange={(e) => setMaxTokensDraft(e.target.value)}
           onBlur={commitMaxTokens}
-        />
-      </div>
-      <div className="set-field">
-        <div className="set-field-text">
-          <div className="set-field-stack">
-            <div className="set-field-label">{t('setAiGskTools')}</div>
-            <div className="set-field-desc">{t('setAiGskToolsDesc')}</div>
-          </div>
-        </div>
-        {/* locked on with the genspark provider — chat runs through gsk anyway */}
-        <button
-          className="set-switch"
-          role="switch"
-          aria-checked={settings.gskToolsEnabled !== false}
-          aria-label={t('setAiGskTools')}
-          disabled={isGenspark}
-          onClick={() => {
-            setSettings({ ...settings, gskToolsEnabled: settings.gskToolsEnabled === false })
-            touch()
-          }}
         />
       </div>
     </>
@@ -1198,11 +1151,15 @@ function AiMediaPane({
   onFileSearchChange?: () => void
   focusBlock?: TestedBlock
 }) {
-  const [mediaCatalog] = useState<AiMediaProviderMeta[]>(
-    () => window.aiOffice.getAiMediaProviders?.() ?? [],
+  const [mediaCatalog] = useState<AiMediaProviderMeta[]>(() =>
+    (window.aiOffice.getAiMediaProviders?.() ?? []).map((m) =>
+      m.id === 'disabled' ? { ...m, label: t('setAiSwitchOff') } : m,
+    ),
   )
-  const [searchCatalog] = useState<AiSearchProviderMeta[]>(
-    () => window.aiOffice.getAiSearchProviders?.() ?? [],
+  const [searchCatalog] = useState<AiSearchProviderMeta[]>(() =>
+    (window.aiOffice.getAiSearchProviders?.() ?? []).map((m) =>
+      m.id === 'disabled' ? { ...m, label: t('setAiSwitchOff') } : m,
+    ),
   )
   const [settings, setSettings] = useState<AiSettings | null>(null)
   const [fileSearch, setFileSearchState] = useState<FileSearchSettings | null>(null)
@@ -1302,13 +1259,21 @@ function AiMediaPane({
         window.alert(error instanceof Error ? error.message : String(error))
       })
   }
+  const selectedProviders = {
+    search: search.provider,
+    image: media.imageProvider,
+    video: media.videoAnalysisProvider,
+    analysis: media.analysisProvider,
+  }
+  const canTest =
+    !!fileSearch?.rerank || Object.values(selectedProviders).some((id) => id !== 'disabled')
   // every block reports its own verdict; blocks sharing a vendor share that vendor's one check
   const test = async () => {
     const seq = ++testSeqRef.current
     setTesting(true)
     setTestResults(null)
     const results: Partial<Record<TestedBlock, TestResult>> = {}
-    const fallback: TestResult = { ok: true }
+    const fallback: TestResult = { ok: false, error: t('setAiTestFail') }
     const vendorChecks = new Map<AiMediaProviderId, Promise<TestResult>>()
     const vendorCheck = (id: AiMediaProviderId) => {
       let pending = vendorChecks.get(id)
@@ -1327,7 +1292,7 @@ function AiMediaPane({
           window.aiOffice.testAiSearchSettings?.({
             provider: search.provider,
             apiKey:
-              search.provider === 'genspark'
+              search.provider === 'disabled' || search.provider === 'genspark'
                 ? ''
                 : (search.providers[search.provider]?.apiKey ?? ''),
           }) ?? Promise.resolve(fallback),
@@ -1344,6 +1309,7 @@ function AiMediaPane({
     }
     await Promise.all(
       blocks.map(async ([block, run]) => {
+        if (block !== 'rerank' && selectedProviders[block] === 'disabled') return
         try {
           results[block] = await run()
         } catch (error) {
@@ -1600,9 +1566,9 @@ function AiMediaPane({
         {subhead(cap, title)}
         {providerRow(title, id, options, pick)}
         <div className="set-field-desc set-ai-note">
-          {id === 'genspark' ? t('setAiMediaGensparkHint') : meta.description}
+          {id === 'disabled' ? '' : meta.description}
         </div>
-        {id !== 'genspark' && (
+        {id !== 'disabled' && (
           <>
             {modelRow(
               `set-ai-${cap}-model`,
@@ -1625,7 +1591,9 @@ function AiMediaPane({
 
   const searchMeta = searchCatalog.find((m) => m.id === search.provider)
   const searchKey =
-    search.provider === 'genspark' ? '' : (search.providers[search.provider]?.apiKey ?? '')
+    search.provider === 'disabled' || search.provider === 'genspark'
+      ? ''
+      : (search.providers[search.provider]?.apiKey ?? '')
 
   return (
     <>
@@ -1633,7 +1601,7 @@ function AiMediaPane({
         <h3 className="set-pane-title">{t('setSecAiMedia')}</h3>
         <div className="set-pane-actions">
           <AiStatusPill status={headStatus} />
-          <button className="set-btn" disabled={testing} onClick={() => void test()}>
+          <button className="set-btn" disabled={testing || !canTest} onClick={() => void test()}>
             {t('setAiTest')}
           </button>
           <button className="set-btn primary" disabled={!dirty} onClick={save}>
@@ -1648,8 +1616,8 @@ function AiMediaPane({
           setSearch({ ...search, provider: v as AiSearchSettings['provider'] }),
         )}
         <div className="set-field-desc set-ai-note">
-          {search.provider === 'genspark'
-            ? t('setAiSearchGensparkHint')
+          {search.provider === 'disabled' || search.provider === 'genspark'
+            ? ''
             : search.provider === 'parallel'
               ? t('setAiSearchParallelHint')
               : search.provider === 'keenable'
@@ -1660,9 +1628,10 @@ function AiMediaPane({
                     ? t('setAiSearchSearchApiHint')
                     : searchMeta?.imageSearch
                       ? t('setAiSearchSerperHint')
-                      : t('setAiSearchTavilyHint')}
+                      : ''}
         </div>
-        {search.provider !== 'genspark' &&
+        {search.provider !== 'disabled' &&
+          search.provider !== 'genspark' &&
           keyRow('set-ai-search-key', searchKey, searchMeta?.keyPlaceholder ?? 'API Key', (v) =>
             setSearch({
               ...search,
@@ -1814,49 +1783,24 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
 }
 
 export interface SettingsModalProps {
-  status: AccountStatus | null
-  loggingOut: boolean
-  /** browser sign-in in progress (spinner shows on the account entry) */
-  loginWaiting: boolean
-  /** device auth URL while waiting — rescue actions when the browser did not auto-open */
-  loginUrl: string | null
-  urlCopied: boolean
-  /** why the last sign-in did not finish (timeout, network…), shown on the account page */
-  loginErrorText?: string | null
-  onOpenLoginUrl: () => void
-  onCopyLoginUrl: () => void
   onClose: () => void
   /** the decision-model search settings were saved; the home search re-judges or drops its current order */
   onFileSearchChange?: () => void
-  /** closes the modal and launches the Genspark login flow (progress shows on the account entry) */
-  onLogin: () => void
-  onLogout: () => void
-  /** an installed skill is older than the bundled one: dot on the Integrations entry */
   skillUpdateDue?: boolean
   onSkillUpdateDue?: (due: boolean) => void
-  /** open on this section / block instead of the account page */
+  /** open on this section / block instead of General */
   target?: SettingsTarget | null
 }
 
 export function SettingsModal({
-  status,
-  loggingOut,
-  loginWaiting,
-  loginUrl,
-  urlCopied,
-  loginErrorText = null,
-  onOpenLoginUrl,
-  onCopyLoginUrl,
   onClose,
   onFileSearchChange,
-  onLogin,
-  onLogout,
   skillUpdateDue: updateDue = false,
   onSkillUpdateDue,
   target,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
-  const [section, setSection] = useState<SectionId>(target?.section ?? 'account')
+  const [section, setSection] = useState<SectionId>(target?.section ?? 'general')
   const navRef = useRef<HTMLElement | null>(null)
   const navPill = useSlidingIndicator(navRef, '.set-nav-item.active', section)
   useEffect(() => {
@@ -1886,7 +1830,6 @@ export function SettingsModal({
   const [pdfDefaultZoom, setPdfDefaultZoom] = useState<PdfDefaultZoom>('width')
   const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
   const [appVersion, setAppVersion] = useState('')
-  const [githubStars, setGithubStars] = useState<number | null>(null)
   const [updateState, setUpdateState] = useState<UpdateUiState | null>(null)
 
   useEffect(() => {
@@ -1963,9 +1906,6 @@ export function SettingsModal({
         if (alive) setUpdateState(s)
       })
       .catch(() => undefined)
-    void window.aiOffice.githubStars?.().then((n) => {
-      if (alive && n !== null) setGithubStars(n)
-    })
     return () => {
       alive = false
     }
@@ -2063,9 +2003,6 @@ export function SettingsModal({
     return t('setDefaultAppDesc')
   })()
 
-  const loggedIn = status?.loggedIn ?? false
-  const email = status?.email ?? ''
-
   return (
     <div
       className="set-overlay"
@@ -2107,111 +2044,12 @@ export function SettingsModal({
                 )}
               </button>
             ))}
-            <button type="button" className="set-nav-account" onClick={() => setSection('account')}>
-              <span className="set-nav-avatar" aria-hidden="true">
-                {loggedIn ? (
-                  (authorName.value || authorName.fallback || email || '?')
-                    .slice(0, 1)
-                    .toUpperCase()
-                ) : (
-                  <PersonIcon className="set-nav-avatar-person" />
-                )}
-              </span>
-              <span className="set-nav-account-text">
-                <span className="set-nav-account-name">
-                  {loggedIn
-                    ? authorName.value || authorName.fallback || t('setSecAccount')
-                    : loginWaiting
-                      ? t('waitingShort')
-                      : t('login')}
-                </span>
-                {loggedIn && <span className="set-nav-account-email">{email}</span>}
-              </span>
-            </button>
           </nav>
           <div
             className={'set-pane' + (section === 'aiModel' ? ' set-pane-ai-model' : '')}
             data-section={section}
             key={section}
           >
-            {section === 'account' && (
-              <>
-                <h3 className="set-pane-title">{t('setSecAccount')}</h3>
-                {/* one row per sign-in state: a status line left, its actions right.
-                    The email / credits fields only appear once there is an account. */}
-                {loggedIn ? (
-                  <Field
-                    label={t('setEmail')}
-                    value={email}
-                    action={
-                      <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
-                        {loggingOut ? t('loggingOut') : t('logout')}
-                      </button>
-                    }
-                  />
-                ) : (
-                  <div className="set-field set-acct-state">
-                    <div
-                      className={`set-acct-lead${!loginWaiting && loginErrorText ? ' err' : ''}`}
-                      role="status"
-                    >
-                      {loginWaiting ? (
-                        <>
-                          <span className="set-ai-spin" aria-hidden="true" />
-                          {t('accountWaitingLead')}
-                        </>
-                      ) : (
-                        (loginErrorText ?? t('accountSignInLead'))
-                      )}
-                    </div>
-                    <div className="set-acct-actions">
-                      {loginWaiting ? (
-                        <>
-                          {loginUrl && (
-                            <button className="set-btn" onClick={onCopyLoginUrl}>
-                              {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
-                            </button>
-                          )}
-                          {/* the page's URL is known: open it again; not yet: relaunch the
-                              sign-in — and say so, since that closes Settings and restarts it */}
-                          <button className="set-btn" onClick={loginUrl ? onOpenLoginUrl : onLogin}>
-                            {loginUrl ? t('loginReopenPage') : t('loginRetry')}
-                          </button>
-                        </>
-                      ) : (
-                        <button className="set-btn primary" onClick={onLogin}>
-                          {loginErrorText ? t('loginRetry') : t('login')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {loggedIn && (
-                  <Field
-                    label={t('credits')}
-                    value={
-                      status?.creditBalance === undefined ? (
-                        '—'
-                      ) : (
-                        <CountUp
-                          value={status.creditBalance}
-                          format={(n) => Math.floor(n).toLocaleString('en-US')}
-                        />
-                      )
-                    }
-                    action={
-                      <button
-                        className="set-btn"
-                        data-tip={t('creditsTip')}
-                        onClick={() => void window.aiOffice.openCreditUsage?.()}
-                      >
-                        {t('setViewUsage')}
-                      </button>
-                    }
-                  />
-                )}
-              </>
-            )}
             {section === 'aiModel' && <AiModelPane t={t} />}
             {section === 'aiMedia' && (
               <AiMediaPane
@@ -2733,22 +2571,6 @@ export function SettingsModal({
                     }}
                   />
                 </div>
-                <Field
-                  label={t('setGithub')}
-                  value={
-                    githubStars === null
-                      ? 'github.com/genspark-ai/genoffice'
-                      : `github.com/genspark-ai/genoffice · ★ ${formatStars(githubStars)}`
-                  }
-                  action={
-                    <button
-                      className="set-btn"
-                      onClick={() => void window.aiOffice.openGitHubRepo?.()}
-                    >
-                      {t('starOnGitHub')}
-                    </button>
-                  }
-                />
               </>
             )}
           </div>

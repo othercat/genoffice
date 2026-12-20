@@ -1,12 +1,11 @@
 /**
- * Search utilities (main process) — gsk (Genspark CLI) first, then Serper Google API,
+ * Search utilities (main process) — Serper Google API,
  * then Serply, SearchApi, Tavily, Parallel (whose free Search MCP answers keyless), Exa,
  * Firecrawl and Keenable (keyless only when selected), before the DuckDuckGo last resort. Runs
  * in the main process (Node fetch / child process) to avoid renderer CORS; the Serper key reuses
  * SERPER_API_KEY, the Serply key reuses SERPLY_API_KEY, the SearchApi key reuses
  * SEARCHAPI_API_KEY, the Tavily key reuses TAVILY_API_KEY, Parallel uses PARALLEL_API_KEY, Exa
  * uses EXA_API_KEY, Firecrawl uses FIRECRAWL_API_KEY and Keenable uses KEENABLE_API_KEY.
- * For Genspark auth see ./gsk.ts (GenOffice sign-in or explicit GSK_API_KEY).
  */
 
 import {
@@ -16,12 +15,9 @@ import {
   type ImageSearchResult,
   type WebSearchResult,
 } from './shared'
-import { gskImageSearch, gskWebSearch, hasGskAuth } from './gsk'
 import { parallelMcpSearch } from './parallel-mcp'
 
 export type { ImageSearchResult, WebSearchResult } from './shared'
-export * from './gsk'
-export * from './genoffice-auth'
 export * from './media-tools'
 export * from './search-tools'
 
@@ -37,10 +33,12 @@ const KEENABLE_KEY = () => process.env.KEENABLE_API_KEY ?? ''
 /**
  * Backend selection for one search. Keys default to the SERPER_API_KEY /
  * SERPLY_API_KEY / SEARCHAPI_API_KEY / TAVILY_API_KEY / PARALLEL_API_KEY env vars; settings-driven
- * callers (search-tools.ts) pass the user's key and turn gsk off so the chosen backend runs first.
+ * callers (search-tools.ts) restrict requests to the selected backend.
  */
 export interface SearchOptions {
-  /** false = skip the Genspark backend (cloud tools off, or a BYOK search provider is active) */
+  /** Never send a settings-driven query to an unselected backend. */
+  onlySelected?: boolean
+  /** Deprecated flag accepted for older callers. */
   useGsk?: boolean
   serperKey?: string
   serplyKey?: string
@@ -69,7 +67,8 @@ const SEARCH_BACKENDS = new Set([
 function normalizeOptions(opts: boolean | SearchOptions | undefined): Required<SearchOptions> {
   const o = typeof opts === 'boolean' ? { useGsk: opts } : (opts ?? {})
   return {
-    useGsk: o.useGsk ?? true,
+    useGsk: false,
+    onlySelected: o.onlySelected === true,
     serperKey: o.serperKey ?? SERPER_KEY(),
     serplyKey: o.serplyKey ?? SERPLY_KEY(),
     searchapiKey: o.searchapiKey ?? SEARCHAPI_KEY(),
@@ -498,16 +497,6 @@ export async function webSearch(
 ): Promise<WebSearchResponse> {
   const o = normalizeOptions(options)
   const { query: q, max } = normalizeSearchArgs(query, maxResults, 6)
-  // useGsk=false: the user turned Genspark cloud tools off or picked their own
-  // search key — skip straight to the keyed/free backends
-  if (o.useGsk && hasGskAuth()) {
-    try {
-      const r = await gskWebSearch(q, max)
-      if (r.results.length) return { ...r, method: 'gsk' }
-    } catch {
-      /* fall back to Serper/Serply/SearchApi/Tavily/Parallel/DuckDuckGo */
-    }
-  }
   const keyed = {
     serper: () => serperWebSearch(o.serperKey, q, max),
     serply: () => serplyWebSearch(o.serplyKey, q, max),
@@ -517,6 +506,15 @@ export async function webSearch(
     exa: () => exaWebSearch(o.exaKey, q, max),
     firecrawl: () => firecrawlWebSearch(o.firecrawlKey, q, max),
     keenable: () => keenableWebSearch(o.keenableKey, q, max, o.prefer === 'keenable'),
+  }
+  if (o.onlySelected) {
+    return (
+      (await keyed[o.prefer]()) ?? {
+        results: [],
+        method: 'error',
+        error: o.prefer + ': no search results or provider unavailable',
+      }
+    )
   }
   const order = [
     o.prefer,
@@ -558,14 +556,6 @@ export async function imageSearch(
 }> {
   const o = normalizeOptions(options)
   const { query: q, max } = normalizeSearchArgs(query, maxResults, 8)
-  if (o.useGsk && hasGskAuth()) {
-    try {
-      const images = filterUsableImages(await gskImageSearch(q, max))
-      if (images.length) return { images, method: 'gsk' }
-    } catch {
-      /* fall back to Serper/Serply/SearchApi/DuckDuckGo */
-    }
-  }
   // Tavily and Parallel have no image endpoint; Serper, Serply and SearchApi are the keyed
   // image backends. Serper goes first unless another one is the preferred provider.
   const keyed = {
@@ -573,7 +563,9 @@ export async function imageSearch(
     serply: () => serplyImageSearch(o.serplyKey, q, max),
     searchapi: () => searchapiImageSearch(o.searchapiKey, q, max),
   }
-  const order = (['serper', 'serply', 'searchapi'] as const).filter((id) => id !== o.prefer)
+  const order = (['serper', 'serply', 'searchapi'] as const).filter(
+    (id) => !o.onlySelected && id !== o.prefer,
+  )
   if (o.prefer in keyed) order.unshift(o.prefer as keyof typeof keyed)
   for (const id of order) {
     const r = await keyed[id]()
@@ -583,6 +575,12 @@ export async function imageSearch(
       if (usable.length) return { images: usable, method: r.method }
     }
   }
+  if (o.onlySelected)
+    return {
+      images: [],
+      method: 'error',
+      error: o.prefer + ': no image results or image search unavailable',
+    }
   try {
     return { images: filterUsableImages(await duckImageSearch(q, max)), method: 'duckduckgo' }
   } catch (err) {

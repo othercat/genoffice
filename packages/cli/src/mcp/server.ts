@@ -120,7 +120,11 @@ export async function createMcpServer(
       },
       async (args) => {
         const outcome = await runTool(tool, { ...(args as Record<string, unknown>) }, ctx)
-        return toResult(outcome, { images: tool.images, plainText: tool.plainText, ctx })
+        return toResult(outcome, {
+          images: tool.images && args.inline_images !== false,
+          plainText: tool.plainText,
+          ctx,
+        })
       },
     )
   }
@@ -196,7 +200,7 @@ function toResult(
     if (omitted)
       content.push({
         type: 'text',
-        text: `${omitted} more page(s) written to disk but not attached; render them one at a time`,
+        text: `${omitted} preview(s) not attached. See the file list for full-resolution outputs or render a single page at a lower scale.`,
       })
   }
   return { content }

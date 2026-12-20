@@ -1,11 +1,6 @@
 // Records shared by the pagination modules: measured blocks, page slices,
 // section geometry and the patch outputs of a slicing pass.
-import type {
-  RevisionInfo,
-  SectionInfo,
-  TextFlowDirection,
-  TextOutline,
-} from '@genoffice/docx-engine'
+import type { NoteRun, SectionInfo, TextFlowDirection } from '@genoffice/docx-engine'
 import type { NoteColumns } from './note-columns'
 
 /** one placeable line of a block; `lead` marks ink-less space a float pushed the
@@ -817,24 +812,7 @@ export interface PageNoteItem {
   /** resolved note font as a CSS family stack (run font over the style chain) */
   fontFamily?: string
   /** rich display runs (one group per paragraph); omitted for unformatted footnotes, rendering falls back to plain text */
-  richParas?: Array<
-    Array<{
-      text: string
-      bold?: boolean
-      italic?: boolean
-      underline?: boolean
-      strike?: boolean
-      color?: string
-      sizeHalfPoints?: number
-      fontAscii?: string
-      caps?: 'all' | 'small' | 'none'
-      textOutline?: TextOutline
-      ins?: RevisionInfo
-      del?: RevisionInfo
-      vertAlign?: 'superscript' | 'subscript'
-      refMark?: true
-    }>
-  >
+  richParas?: NoteRun[][]
 }
 
 /**

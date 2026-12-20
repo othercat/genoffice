@@ -40,7 +40,7 @@ import { combineDocuments } from './editor/combine'
 import { blocksToPmDoc, pmDocOptions } from './editor/convert'
 import { pendingCommentPluginKey } from './editor/extensions'
 import type { InkAnnotation } from './editor/ink'
-import { renumber, type NoteKind } from './ai/note-ops'
+import { renumber, withNoteText, type NoteKind } from './ai/note-ops'
 import {
   TRACK_IGNORE,
   acceptAllRevisions,
@@ -119,7 +119,7 @@ export function submitNote(ctx: ReviewContext, text: string): void {
   const list = kind === 'footnote' ? ctx.footnotes : ctx.endnotes
   const setList = kind === 'footnote' ? ctx.setFootnotes : ctx.setEndnotes
   if (id !== undefined) {
-    setList(list.map((n) => (n.id === id ? { ...n, text } : n)))
+    setList(list.map((n) => (n.id === id ? withNoteText(n, text) : n)))
   } else {
     const newId = nextNoteId(list)
     const mark = ctx.notePrompt.customMark

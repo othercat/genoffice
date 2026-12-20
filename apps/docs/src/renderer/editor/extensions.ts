@@ -739,6 +739,7 @@ export const DocRuby = Node.create({
       base: { default: '' },
       rt: { default: '' },
       xml: { default: '' },
+      eqXml: { default: null, rendered: false, parseHTML: () => null },
     }
   },
   parseHTML() {
@@ -767,7 +768,7 @@ export const DocRuby = Node.create({
         : String(node.attrs.base),
       [
         'rt',
-        { style: rubyReadingCss(String(node.attrs.xml ?? '')) || undefined },
+        { style: rubyReadingCss(String(node.attrs.xml ?? ''), String(node.attrs.rt)) || undefined },
         String(node.attrs.rt),
       ],
     ]

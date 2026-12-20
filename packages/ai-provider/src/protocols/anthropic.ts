@@ -1,11 +1,7 @@
 import type { AgentMessage, AgentToolCall, AgentToolDef } from '@genoffice/agent-core'
 import { aiFetch } from '../fetch'
 import { httpBodyDetail } from '../http-error'
-import {
-  GENSPARK_LLM_BASE_URLS,
-  gensparkAttributionHeaders,
-  opencodeSessionHeaders,
-} from '../providers'
+import { opencodeSessionHeaders } from '../providers'
 import type { AiChatResponse, AiProviderConfig, AiTokenUsage } from '../types'
 import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
 import {
@@ -31,13 +27,13 @@ const EPHEMERAL_CACHE = { type: 'ephemeral' }
  * markers every turn of a long tool loop re-bills the whole conversation at
  * the uncached input price (measured on a multi-day editing session: a ~0
  * cache-hit rate). Markers go only to endpoints known to implement them — the
- * official API and the Genspark proxy in front of it; a user-hosted Messages
+ * official API; a user-hosted Messages
  * endpoint may reject fields it does not know.
  */
 function supportsPromptCache(baseUrl: string): boolean {
   // a stored official URL arrives normalized with a trailing slash
   const base = baseUrl.replace(/\/+$/, '')
-  return base === ANTHROPIC_BASE_URL || base === GENSPARK_LLM_BASE_URLS.anthropic
+  return base === ANTHROPIC_BASE_URL
 }
 
 /** The provider-wire message shape produced by anthropicMessages */
@@ -63,26 +59,11 @@ function markCacheBreakpoint(msg: WireMessage): void {
   if (last) last['cache_control'] = EPHEMERAL_CACHE
 }
 
-/** What stands between the shared part of a user message and the rest when the two go as messages of their own. */
-const SHARED_PART_READ = 'Understood.'
-
-/**
- * `ownMarkers`: the endpoint drops the request's markers and places its own, at
- * the end of the system prompt and of user messages. A part of a message that
- * other requests repeat is cached there only as a message of its own.
- */
-function anthropicMessages(messages: AgentMessage[], cache = false, ownMarkers = false): unknown[] {
+function anthropicMessages(messages: AgentMessage[], cache = false): unknown[] {
   const split = new Set<unknown>()
   const wire = messages.flatMap((m): unknown => {
     if (m.role === 'user') {
       const shared = m.images?.length ? 0 : (m.cachePrefixChars ?? 0)
-      if (cache && ownMarkers && shared > 0 && shared < m.text.length) {
-        return [
-          { role: 'user', content: m.text.slice(0, shared) },
-          { role: 'assistant', content: SHARED_PART_READ },
-          { role: 'user', content: m.text.slice(shared) },
-        ]
-      }
       if (cache && shared > 0 && shared < m.text.length) {
         // The rest is this request's alone: marked, it would be written to the cache and never read
         const msg = {
@@ -274,7 +255,6 @@ async function anthropicTurn(
         // which adds browser-semantics headers; Anthropic rejects those with 403 "Request not
         // allowed". This header is the official opt-in for browser/Electron environments.
         'anthropic-dangerous-direct-browser-access': 'true',
-        ...gensparkAttributionHeaders(baseUrl),
         ...opencodeSessionHeaders(baseUrl, cb.sessionId),
         // a user-hosted endpoint may route or authenticate on static headers
         ...options.headers,
@@ -289,11 +269,7 @@ async function anthropicTurn(
           cache && system
             ? [{ type: 'text', text: system, cache_control: EPHEMERAL_CACHE }]
             : system,
-        messages: anthropicMessages(
-          messages,
-          cache,
-          baseUrl.replace(/\/+$/, '') === GENSPARK_LLM_BASE_URLS.anthropic,
-        ),
+        messages: anthropicMessages(messages, cache),
         ...(tools.length > 0
           ? {
               tools: tools.map((t) => ({
@@ -455,7 +431,6 @@ export async function chatAnthropic(
       'anthropic-version': '2023-06-01',
       // Fetch in the Electron main process goes through Chromium's network stack; this header avoids 403.
       'anthropic-dangerous-direct-browser-access': 'true',
-      ...gensparkAttributionHeaders(baseUrl),
       ...opencodeSessionHeaders(baseUrl),
       ...options.headers,
     },

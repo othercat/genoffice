@@ -220,9 +220,7 @@ describe('Parallel search', () => {
       }),
     )
     expect((await testSearchProvider('parallel', 'invalid-key')).ok).toBe(false)
-    expect(urls[0]).toBe(endpoint)
-    expect(urls).toHaveLength(2)
-    expect(urls[1]).toContain('duckduckgo.com')
+    expect(urls).toEqual([endpoint])
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => response()),

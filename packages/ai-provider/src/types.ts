@@ -181,6 +181,7 @@ export interface AiProviderMeta {
 
 /** Image generation / media analysis backends (separate from the chat provider) */
 export type AiMediaProviderId =
+  | 'disabled'
   | 'genspark'
   | 'openai'
   | 'gemini'
@@ -246,6 +247,7 @@ export interface AiMediaSettings {
 
 /** web/image search backends; Parallel and Keenable take a user key or run free and keyless */
 export type AiSearchProviderId =
+  | 'disabled'
   | 'genspark'
   | 'serper'
   | 'serply'
@@ -266,7 +268,7 @@ export interface AiSearchProviderMeta {
 
 export interface AiSearchSettings {
   provider: AiSearchProviderId
-  providers: Record<Exclude<AiSearchProviderId, 'genspark'>, { apiKey: string }>
+  providers: Record<Exclude<AiSearchProviderId, 'genspark' | 'disabled'>, { apiKey: string }>
 }
 
 export interface AiSettings {
@@ -276,20 +278,11 @@ export interface AiSettings {
   customEndpoints?: AiCustomEndpoint[] | undefined
   /** id of the endpoint `providers.custom` mirrors */
   customEndpoint?: string | undefined
-  /**
-   * Provider for generate_image / analyze_media. Absent (pre-media settings
-   * files) means Genspark, i.e. the gsk login + gskToolsEnabled gate.
-   */
+
+  /** Media and search stay off until configured by the user. */
   media?: AiMediaSettings | undefined
-  /** web/image search backend; absent means Genspark (gsk when signed in, then the free chain) */
   search?: AiSearchSettings | undefined
-  /**
-   * Genspark cloud tools (web/image search via gsk, image generation, media
-   * analysis). Default true; false makes tools skip the gsk backend entirely
-   * (search falls back to free sources, gsk-only tools are unavailable).
-   * Only meaningful while signed in — signed out, the gsk backend is
-   * unavailable regardless.
-   */
+  /** Read compatibility for retired settings. Always disabled. */
   gskToolsEnabled?: boolean
   /**
    * Output-token cap for ONE model turn of agent runs (default

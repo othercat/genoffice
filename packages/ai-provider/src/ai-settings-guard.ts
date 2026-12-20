@@ -46,6 +46,10 @@ function expandHome(value: string): string {
   return value
 }
 
+function unquoteCliPath(value: string): string {
+  return value.trim().replace(/^(['"])(.*)\1$/, '$2')
+}
+
 /**
  * Executable path accepted from the renderer. The Codex app-server hands it to
  * child_process.spawn() without a shell, so metacharacters are inert and no
@@ -59,7 +63,7 @@ function expandHome(value: string): string {
  */
 export function validCliPath(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
-  const value = raw.trim()
+  const value = unquoteCliPath(raw)
   if (value === '') return false
   if (value.length > MAX_CLI_PATH_LENGTH) return false
   if (/[./\\~]/.test(value)) {
@@ -120,7 +124,7 @@ function sanitizeProviderConfig(input: unknown): AiProviderConfig {
  * spawn() does not expand tilde), or undefined when it fails validCliPath.
  */
 export function sanitizeCliPath(raw: unknown): string | undefined {
-  return validCliPath(raw) ? expandHome(raw.trim()) : undefined
+  return validCliPath(raw) ? expandHome(unquoteCliPath(raw)) : undefined
 }
 
 function sanitizeMediaSettings(raw: Record<string, unknown>): AiSettings['media'] {
@@ -221,7 +225,7 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
     provider: provider as AiProviderId,
     providers,
   }
-  if (typeof raw.gskToolsEnabled === 'boolean') settings.gskToolsEnabled = raw.gskToolsEnabled
+  if (typeof raw.gskToolsEnabled === 'boolean') settings.gskToolsEnabled = false
   const customEndpoints = sanitizeCustomEndpoints(raw.customEndpoints)
   if (customEndpoints.length > 0) {
     settings.customEndpoints = customEndpoints

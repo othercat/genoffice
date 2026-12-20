@@ -53,13 +53,18 @@ describe('AI panel side in the renderer', () => {
 describe('AI panel initial open state', () => {
   afterEach(() => localStorage.clear())
 
+  it('starts collapsed until the user opts in', () => {
+    applyAiPanelPrefs({})
+    expect(aiPanelInitiallyOpen('k')).toBe(false)
+  })
+
   it('never opens when the AI sidebar is disabled outright', () => {
-    applyAiPanelPrefs({ showAiSidebar: true })
+    applyAiPanelPrefs({ showAiSidebar: true, openInNewDocs: true })
     expect(aiPanelInitiallyOpen('k')).toBe(true)
     applyAiPanelPrefs({ showAiSidebar: false })
     expect(aiPanelInitiallyOpen('k')).toBe(false)
     // flipping it back on restores the remembered state
-    applyAiPanelPrefs({ showAiSidebar: true })
+    applyAiPanelPrefs({ showAiSidebar: true, openInNewDocs: true })
     expect(aiPanelInitiallyOpen('k')).toBe(true)
   })
 

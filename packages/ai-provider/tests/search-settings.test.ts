@@ -8,9 +8,9 @@ import {
 } from '../src/search-settings'
 
 describe('search settings', () => {
-  it('defaults to genspark with empty keys and rides along in defaultAiSettings', () => {
+  it('defaults to disabled with empty keys and rides along in defaultAiSettings', () => {
     expect(defaultAiSearchSettings()).toEqual({
-      provider: 'genspark',
+      provider: 'disabled',
       providers: {
         serper: { apiKey: '' },
         serply: { apiKey: '' },
@@ -22,7 +22,7 @@ describe('search settings', () => {
         keenable: { apiKey: '' },
       },
     })
-    expect(defaultAiSettings().search?.provider).toBe('genspark')
+    expect(defaultAiSettings().search?.provider).toBe('disabled')
     const resolved = resolveAiSettings(
       { provider: 'genspark', providers: {} as never },
       defaultAiSettings(),
@@ -41,7 +41,7 @@ describe('search settings', () => {
   })
 
   it('activates a BYOK search provider only with a key', () => {
-    expect(activeSearchProvider({ search: undefined })).toBe('genspark')
+    expect(activeSearchProvider({ search: undefined })).toBeNull()
     expect(
       activeSearchProvider({
         search: {
@@ -58,7 +58,7 @@ describe('search settings', () => {
           },
         },
       }),
-    ).toBe('genspark')
+    ).toBeNull()
     expect(
       activeSearchProvider({
         search: {
@@ -92,10 +92,10 @@ describe('search settings', () => {
           },
         },
       }),
-    ).toBe('genspark')
-    expect(activeSearchProvider({ search: { provider: 'bing', providers: {} } as never })).toBe(
-      'genspark',
-    )
+    ).toBeNull()
+    expect(
+      activeSearchProvider({ search: { provider: 'bing', providers: {} } as never }),
+    ).toBeNull()
   })
 })
 
@@ -112,7 +112,7 @@ describe('Serply search settings', () => {
       activeSearchProvider({
         search: { ...settings, providers: { ...settings.providers, serply: { apiKey: '  ' } } },
       }),
-    ).toBe('genspark')
+    ).toBeNull()
   })
 })
 
@@ -132,7 +132,7 @@ describe('SearchApi search settings', () => {
           providers: { ...settings.providers, searchapi: { apiKey: '  ' } },
         },
       }),
-    ).toBe('genspark')
+    ).toBeNull()
   })
 })
 
@@ -188,7 +188,7 @@ describe('exa and firecrawl providers', () => {
     expect(s.providers.firecrawl.apiKey).toBe('')
   })
 
-  it('activate with a key and fall back to genspark without one', () => {
+  it('activate with a key and stay off without one', () => {
     const mk = (id: 'exa' | 'firecrawl', apiKey: string) => ({
       search: {
         provider: id,
@@ -204,9 +204,9 @@ describe('exa and firecrawl providers', () => {
         },
       },
     })
-    expect(activeSearchProvider(mk('exa', ''))).toBe('genspark')
+    expect(activeSearchProvider(mk('exa', ''))).toBeNull()
     expect(activeSearchProvider(mk('exa', 'exa-1'))).toBe('exa')
-    expect(activeSearchProvider(mk('firecrawl', ' '))).toBe('genspark')
+    expect(activeSearchProvider(mk('firecrawl', ' '))).toBeNull()
     expect(activeSearchProvider(mk('firecrawl', 'fc-1'))).toBe('firecrawl')
   })
 
@@ -253,7 +253,7 @@ describe('Keenable search settings', () => {
   })
 
   it('leaves the default provider on Genspark', () => {
-    expect(defaultAiSearchSettings().provider).toBe('genspark')
-    expect(activeSearchProvider({ search: defaultAiSearchSettings() })).toBe('genspark')
+    expect(defaultAiSearchSettings().provider).toBe('disabled')
+    expect(activeSearchProvider({ search: defaultAiSearchSettings() })).toBeNull()
   })
 })

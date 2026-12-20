@@ -14,7 +14,7 @@ import { ommlEndsWithBreak, ommlFragmentsOf, ommlToLatex, ommlToMathML } from '.
 import { isMathTypeProgId, oleBytesToOmml } from './mtef'
 import { equationNumberFields, mayHaveMathTypeNumbering } from './equation-number-fields'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
-import { splitXmlChildren } from './generate'
+import { generateRubyXml, setRubyReadingStyleXml, splitXmlChildren } from './generate'
 import {
   dropStoryOwnedRecords,
   liveTextOfDeletedBlock,
@@ -153,7 +153,7 @@ import {
   floatTableColumnSpan,
   normalizeImageZOrders,
 } from './parse-block-passes'
-import { encloseStyleOf, eqFieldToOmml, eqLayoutOf } from './eq-field'
+import { encloseStyleOf, eqFieldToOmml, eqLayoutOf, eqRubyOf } from './eq-field'
 import {
   additiveSpacingOf,
   directLineOf,
@@ -5155,6 +5155,7 @@ function extractRuns(
         if (fieldDepth === 0) {
           let merge: RegExpExecArray | null
           const xe = XE_INSTR_RE.exec(fieldInstr)
+          const guide = !fieldNested && eqRubyOf(fieldInstr)
           const ta = TA_INSTR_RE.exec(fieldInstr)
           const tc = TC_INSTR_RE.exec(fieldInstr)
           const ref = REF_INSTR_RE.exec(fieldInstr)
@@ -5285,6 +5286,23 @@ function extractRuns(
                 instrField: fieldInstr.trim(),
                 ...(fieldDirty ? { fldDirty: true } : {}),
                 ...(fieldLock ? { fldLock: true } : {}),
+                ...(link ? { link } : {}),
+              },
+              rev,
+            )
+          } else if (guide) {
+            const format = resultFormat()
+            const baseSize = format.sizeHalfPoints ?? format.effective?.sizeHalfPoints
+            const xml = generateRubyXml(guide.text, guide.rt, baseSize, undefined, guide.align)
+            pushRun(
+              {
+                ...format,
+                text: guide.text,
+                ruby: {
+                  rt: guide.rt,
+                  xml: setRubyReadingStyleXml(xml, guide) ?? xml,
+                  eqXml: fieldRunNodes.map(serializeXNode).join(''),
+                },
                 ...(link ? { link } : {}),
               },
               rev,
@@ -9052,7 +9070,7 @@ function noteParagraphReader(ctx: BuildContext): NoteParagraphReader {
     const eff = resolveParagraphProps(pPr, rctx)
     const base = resolveRunProps(undefined, eff, rctx)
     const runs = pNode
-      ? extractRuns(pNode, ctx)
+      ? extractRuns(pNode, ctx, [], rubyFragmentsOf(pXml))
           .filter((r) => r.text && !r.image)
           .map((r) => noteRunOf(r, base))
       : []
@@ -9074,6 +9092,7 @@ function noteParagraphReader(ctx: BuildContext): NoteParagraphReader {
 /** a note display run: the run's direct look over the paragraph's resolved base */
 function noteRunOf(run: Run, base: EffectiveRPr): NoteRun {
   const out: NoteRun = { text: run.text }
+  if (run.ruby) out.ruby = run.ruby
   const cs = run.effective?.cs ? run.effective : undefined
   if (run.bold ?? cs?.bold ?? base.bold) out.bold = true
   if (run.italic ?? cs?.italic ?? base.italic) out.italic = true
@@ -9088,6 +9107,12 @@ function noteRunOf(run: Run, base: EffectiveRPr): NoteRun {
   if (size) out.sizeHalfPoints = size
   const fontAscii = run.fontAscii ?? base.fonts.ascii
   if (fontAscii) out.fontAscii = fontAscii
+  const eastAsia = run.eastAsiaFont ?? base.fonts.eastAsia
+  if (
+    eastAsia &&
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(run.text)
+  )
+    out.font = eastAsia
   const caps = run.caps ?? base.caps
   if (caps === 'all' || caps === 'small') out.caps = caps
   if (run.textOutline) out.textOutline = run.textOutline

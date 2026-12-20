@@ -40,6 +40,15 @@ describe('right-to-left note rows', () => {
     expect((row.firstElementChild as HTMLElement).style.verticalAlign).toBe('super')
   })
 
+  it('gives Latin note text a proportional fallback without replacing its East Asian face or ink', () => {
+    const row = document.createElement('div')
+    const run = { text: 'Reading 读音', fontAscii: '宋体', font: 'KaiTi', color: '345678' }
+    appendNoteRuns(row, { no: 2, text: run.text, richParas: [[run]] }, 'footnote')
+    const span = row.querySelector('span')!
+    expect(span.style.fontFamily).toMatch(/SimSun.*Times New Roman.*KaiTi/)
+    expect(span.style.color).toBe('rgb(52, 86, 120)')
+  })
+
   it('leads with the number otherwise', () => {
     const row = document.createElement('div')
     appendNoteRuns(row, { no: 3, text: 'plain', richParas: [[{ text: 'plain' }]] }, 'footnote')

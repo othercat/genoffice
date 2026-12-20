@@ -1,15 +1,5 @@
-/**
- * ai:web-search / ai:image-search for the editors' main processes: reads
- * ai-settings.json live and turns the search provider choice into
- * SearchOptions — Genspark keeps the historic chain (gsk when signed in and
- * cloud tools are on, then env keys, then free Parallel MCP, then DuckDuckGo); a
- * selected custom provider runs first and skips gsk. Keenable's free endpoint
- * only runs when Keenable is the selected provider.
- */
-
 import {
   activeSearchProvider,
-  cloudToolsEnabled,
   type AiSearchProviderId,
   type AiSettings,
 } from '@genoffice/ai-provider'
@@ -18,7 +8,7 @@ import { readAiSettingsFile } from './media-tools'
 
 export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
   const provider = activeSearchProvider(settings)
-  if (provider === 'genspark') return { useGsk: cloudToolsEnabled(settings) }
+  if (!provider) return { useGsk: false }
   const key = settings.search!.providers?.[provider]?.apiKey?.trim() ?? ''
   if (provider === 'parallel') return { useGsk: false, parallelKey: key, prefer: 'parallel' }
   if (provider === 'serply') return { useGsk: false, serplyKey: key, prefer: 'serply' }
@@ -31,12 +21,36 @@ export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
     : { useGsk: false, serperKey: key }
 }
 
-export function webSearchTool(settingsPath: string, query: string, maxResults = 6) {
-  return webSearch(query, maxResults, searchOptionsFromSettings(readAiSettingsFile(settingsPath)))
+export function webSearchTool(
+  settingsPath: string,
+  query: string,
+  maxResults = 6,
+): ReturnType<typeof webSearch> {
+  const settings = readAiSettingsFile(settingsPath)
+  if (!activeSearchProvider(settings))
+    return Promise.resolve({
+      results: [],
+      method: 'error',
+      error: 'Configure a search provider in Settings.',
+    })
+  return webSearch(query, maxResults, {
+    ...searchOptionsFromSettings(settings),
+    onlySelected: true,
+  })
 }
 
 export function imageSearchTool(settingsPath: string, query: string, maxResults = 8) {
-  return imageSearch(query, maxResults, searchOptionsFromSettings(readAiSettingsFile(settingsPath)))
+  const settings = readAiSettingsFile(settingsPath)
+  if (!activeSearchProvider(settings))
+    return Promise.resolve({
+      images: [],
+      method: 'error',
+      error: 'Configure a search provider in Settings.',
+    })
+  return imageSearch(query, maxResults, {
+    ...searchOptionsFromSettings(settings),
+    onlySelected: true,
+  })
 }
 
 /** settings-UI test: the selected backend (keyed or free) must answer one minimal query. */
@@ -44,12 +58,13 @@ export async function testSearchProvider(
   provider: AiSearchProviderId,
   apiKey: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (provider === 'genspark') return { ok: true }
+  if (provider === 'genspark' || provider === 'disabled')
+    return { ok: false, error: 'Select a search provider.' }
   apiKey = apiKey.trim()
   if (!apiKey && provider !== 'parallel' && provider !== 'keenable')
     return { ok: false, error: 'API key is empty' }
   const options: SearchOptions = {
-    useGsk: false,
+    onlySelected: true,
     serperKey: provider === 'serper' ? apiKey : '',
     serplyKey: provider === 'serply' ? apiKey : '',
     searchapiKey: provider === 'searchapi' ? apiKey : '',

@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events'
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { exportViaApp, parseEnvelope } from '../src/formats/app-export'
+import { exportPreviewPdf, exportViaApp, parseEnvelope } from '../src/formats/app-export'
 import { appLaunch } from '../src/resources'
 import { CliError } from '../src/result'
 import { run, tempDir } from './helpers'
@@ -126,6 +126,56 @@ describe('exportViaApp', () => {
     })
     expect(r.summary).toBe('done')
     expect(logs.some((m) => m.includes('crashed (SIGSEGV) while quitting'))).toBe(true)
+  })
+
+  it('recovers a crashed preview once in a fresh software session and removes both caches', async () => {
+    const out = join(tempDir(), 'attempt.pdf')
+    const sessions: string[] = []
+    const modes: string[] = []
+    const spawn: typeof import('node:child_process').spawn = ((
+      cmd: string,
+      args: string[],
+      options: import('node:child_process').SpawnOptions,
+    ) => {
+      const env = options.env!
+      sessions.push(env.GENOFFICE_PREVIEW_SESSION!)
+      modes.push(env.GENOFFICE_PREVIEW_SOFTWARE!)
+      expect(existsSync(env.GENOFFICE_PREVIEW_SESSION!)).toBe(true)
+      if (sessions.length === 2) expect(existsSync(out)).toBe(false)
+      return fakeSpawn(
+        sessions.length === 1
+          ? { signal: 'SIGSEGV', writeOutput: true }
+          : { stdout: '{"status":"ok"}', writeOutput: true },
+        [],
+      )(cmd, args, options)
+    }) as typeof import('node:child_process').spawn
+    await exportPreviewPdf('/tmp/a.docx', out, { env, spawn })
+    expect(modes).toEqual(['0', '1'])
+    expect(new Set(sessions).size).toBe(2)
+    expect(sessions.some((path) => existsSync(path))).toBe(false)
+    expect(existsSync(out)).toBe(true)
+  })
+
+  it('stops after a second renderer failure and never retries ordinary errors or cancellation', async () => {
+    const out = join(tempDir(), 'attempt.pdf')
+    const calls: { command: string; args: string[] }[] = []
+    await expect(
+      exportPreviewPdf('/tmp/a.docx', out, {
+        env,
+        spawn: fakeSpawn(
+          { code: 3, stdout: '{"status":"error","error":"docs renderer stopped (crashed)"}' },
+          calls,
+        ),
+      }),
+    ).rejects.toMatchObject({ detail: { preview_attempts: 2, software_retry: true } })
+    expect(calls).toHaveLength(2)
+    for (const fail of [{ code: 2, stderr: 'missing file' }, { signal: 'SIGTERM' }]) {
+      calls.length = 0
+      await expect(
+        exportPreviewPdf('/tmp/a.docx', out, { env, spawn: fakeSpawn(fail, calls) }),
+      ).rejects.toBeInstanceOf(CliError)
+      expect(calls).toHaveLength(1)
+    }
   })
 
   it('reports a crash before the envelope as app_crashed with the signal', async () => {

@@ -1,4 +1,6 @@
 import type { DocGrid, NoteRun } from '@genoffice/docx-engine'
+import { rubyAlignOf } from '@genoffice/docx-engine'
+import { rubyReadingCss, rubyReadingOf } from './phonetic-guide'
 import type { PageNoteItem } from '../pagination-types'
 import { noteMarkText, type NoteKind } from '../note-format'
 import { t } from '../i18n/locale'
@@ -11,7 +13,7 @@ import {
   noteSeparatorRulePx,
   type NoteStyleOpts,
 } from '../line-metrics'
-import { cssFontFamily } from '../text-layout/font-rules'
+import { cssAnnotationFontFamily } from '../text-layout/font-rules'
 import {
   noteColumnWidth,
   noteColumnsClass,
@@ -66,6 +68,19 @@ export function noteRowBox(
   const style = toStyleRecord(box)
   // the note areas pin text-align left for their rows
   if (rtl) style.textAlign = 'right'
+
+  // The first line's reading can extend above the line box. Include its
+  // ascent in the measured reservation as well as the clipped print row.
+  let ascent = 0
+  for (const run of item.richParas?.[0] ?? []) {
+    if (!run.ruby) continue
+    const reading = rubyReadingOf(run.ruby.xml, run.sizeHalfPoints)
+    ascent = Math.max(ascent, reading.sizePt + reading.offsetPt)
+  }
+  if (ascent) {
+    style.paddingTop = ascent + 'pt'
+    style.boxSizing = 'border-box'
+  }
   if (item.lineHeightPx) style.lineHeight = `${item.lineHeightPx}px`
   if (item.fontSizePt) style.fontSize = `${item.fontSizePt}pt`
   // the model's face (style chain, then the entry's runs) stands in for a strut face the runs do not settle
@@ -79,7 +94,7 @@ export function noteRowMetrics(
   style: NoteStyleOpts,
   docGrid: DocGrid | undefined,
 ): { lineHeightPx: number; fontSizePt: number; fontFamily?: string } {
-  const fontFamily = style.fontFamily ? cssFontFamily(style.fontFamily) : undefined
+  const fontFamily = cssAnnotationFontFamily(style.fontFamily)
   return {
     lineHeightPx: noteLineHeightPx(docGrid, style),
     fontSizePt: style.sizeHalfPoints ? style.sizeHalfPoints / 2 : 10,
@@ -124,7 +139,22 @@ export function appendNoteRuns(
           continue
         }
         const span = document.createElement('span')
-        if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
+        if (run.ruby) {
+          const ruby = document.createElement('ruby')
+          ruby.className = 'doc-ruby'
+          ruby.dataset.notePara = String(pi)
+          ruby.dataset.noteRun = String(k)
+          ruby.title = t('ribbonPhoneticGuide')
+          ruby.dataset.rubyAlign = rubyAlignOf(run.ruby.xml) ?? 'center'
+          const base = document.createElement('span')
+          base.className = 'doc-ruby-base'
+          base.textContent = run.text
+          const rt = document.createElement('rt')
+          rt.style.cssText = rubyReadingCss(run.ruby.xml, run.ruby.rt)
+          rt.textContent = run.ruby.rt
+          ruby.append(base, rt)
+          span.append(ruby)
+        } else if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
         else span.textContent = run.text
         const revClass = noteRunClass(run)
         if (revClass) span.className = revClass
@@ -140,7 +170,8 @@ export function appendNoteRuns(
         if (run.sizeHalfPoints) span.style.fontSize = `${run.sizeHalfPoints / 2}pt`
         const raise = noteRunRaise(run)
         if (raise) Object.assign(span.style, raise)
-        if (run.fontAscii) span.style.fontFamily = cssFontFamily(run.fontAscii)
+        const family = cssAnnotationFontFamily(run.fontAscii, run.font, run.text)
+        if (family) span.style.fontFamily = family
         if (run.textOutline) span.style.webkitTextStroke = textOutlineCssValue(run.textOutline)
         if (run.caps === 'all') span.style.textTransform = 'uppercase'
         else if (run.caps === 'small') span.style.fontVariantCaps = 'small-caps'

@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import type { AgentMessage } from '@genoffice/agent-core'
 import { streamForProvider } from '@genoffice/ai-provider'
-import { gskApiKey } from '@genoffice/ai-search'
 import {
   buildNamingInstruction,
   excerptForNaming,
@@ -40,7 +39,7 @@ function readAiSettingsFile(): unknown {
  * failed rename must never cost the reader their file.
  */
 async function askModel(content: string, lang: string): Promise<string> {
-  const target = resolveNamingProvider(readAiSettingsFile(), gskApiKey())
+  const target = resolveNamingProvider(readAiSettingsFile())
   if (!target) return ''
 
   let out = ''

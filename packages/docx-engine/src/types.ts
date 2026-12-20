@@ -475,7 +475,11 @@ export interface Run {
    * phonetic text; `xml` the exact <w:ruby> fragment, re-wrapped in a w:r
    * and emitted verbatim when the paragraph regenerates.
    */
-  ruby?: { rt: string; xml: string }
+  ruby?: {
+    rt: string
+    xml: string
+    /** Original legacy field until the guide is edited. */ eqXml?: string
+  }
   /** Entire protected MathType numbering field. Its cached display text may be empty. */
   mathTypeFieldXml?: string
   /**
@@ -1513,6 +1517,9 @@ export interface HfPartInfo {
 /** One display run of footnote/endnote body text (for page-bottom rendering; editing still uses plain text) */
 export interface NoteRun {
   text: string
+  ruby?: Run['ruby']
+  /** Source slot to patch in the original note, even if the reading was cleared. */
+  editedGuide?: 'eq' | 'ruby'
   bold?: boolean
   italic?: boolean
   underline?: boolean
@@ -1522,7 +1529,7 @@ export interface NoteRun {
   sizeHalfPoints?: number
   /** Latin font (direct w:ascii, else w:hAnsi) */
   fontAscii?: string
-  /** East-Asian font (w:eastAsia) — save-side only, parse does not recover it */
+  /** East-Asian font (w:eastAsia) of East Asian note text */
   font?: string
   /** w:caps ('all') / w:smallCaps ('small') display transform, 'none' = explicit off */
   caps?: 'all' | 'small' | 'none'

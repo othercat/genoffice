@@ -1,5 +1,6 @@
 // Manual e2e verification script (calls gsk for real, requires login; not in CI): npx tsx tests/manual-gsk-e2e.mts
-import { webSearch, imageSearch, gskGenerateImage } from '../src/index'
+import { webSearch, imageSearch } from '../src/index'
+import { gskGenerateImage } from '../src/gsk'
 
 const w = await webSearch('PowerPoint design trends 2026', 3)
 console.log('webSearch method:', w.method, '| results:', w.results.length, '| first:', w.results[0]?.title?.slice(0, 60))

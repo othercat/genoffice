@@ -137,11 +137,11 @@ describe('Parallel free Search MCP', () => {
     { isError: true, content: [{ type: 'text', text: 'Rate limit reached' }] },
     { content: [], structuredContent: { results: [] } },
     { content: [{ type: 'text', text: 'not JSON' }] },
-  ])('falls back without reporting success for an unusable MCP result: %j', async (result) => {
+  ])('keeps an unusable MCP result on the selected provider: %j', async (result) => {
     const { requests } = mockServer(result)
     expect((await testSearchProvider('parallel', '')).ok).toBe(false)
     expect(requests.some((r) => r.body.method === 'tools/call')).toBe(true)
-    expect(requests.at(-1)?.url).toContain('duckduckgo.com')
+    expect(requests.some((r) => r.url.includes('duckduckgo.com'))).toBe(false)
   })
 
   it('tests the free service successfully with no key', async () => {

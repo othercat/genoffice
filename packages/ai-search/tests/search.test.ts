@@ -1,12 +1,7 @@
-import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { webSearch, imageSearch } from '../src/index'
 import { searchOptionsFromSettings, testSearchProvider } from '../src/search-tools'
 import { defaultAiSettings } from '@genoffice/ai-provider'
-
-// These cases only test the Serper/DuckDuckGo paths; a local gsk login would take priority, so disable it explicitly
-beforeAll(() => {
-  process.env.AI_SEARCH_DISABLE_GSK = '1'
-})
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -550,7 +545,7 @@ describe('webSearch (Keenable)', () => {
 describe('search-tools', () => {
   it('maps the settings block onto SearchOptions', () => {
     const base = defaultAiSettings()
-    expect(searchOptionsFromSettings(base)).toEqual({ useGsk: true })
+    expect(searchOptionsFromSettings(base)).toEqual({ useGsk: false })
     expect(searchOptionsFromSettings({ ...base, gskToolsEnabled: false })).toEqual({
       useGsk: false,
     })
@@ -630,7 +625,7 @@ describe('search-tools', () => {
       firecrawlKey: 'fc-1',
       prefer: 'firecrawl',
     })
-    // no key → genspark chain
+    // no key → unconfigured
     const empty = {
       ...base,
       search: {
@@ -647,7 +642,7 @@ describe('search-tools', () => {
         },
       },
     }
-    expect(searchOptionsFromSettings(empty)).toEqual({ useGsk: true })
+    expect(searchOptionsFromSettings(empty)).toEqual({ useGsk: false })
     // keenable stays selected without a key (free endpoint)
     const keenable = {
       ...base,
@@ -658,6 +653,19 @@ describe('search-tools', () => {
       keenableKey: '',
       prefer: 'keenable',
     })
+  })
+
+  it('does not send a configured search to another service on failure', async () => {
+    const seen: string[] = []
+    mockFetch((url) => {
+      seen.push(url)
+      return { ok: false }
+    })
+    const options = { onlySelected: true, prefer: 'serper' as const, serperKey: 'bad' }
+    expect((await webSearch('hello', 1, options)).method).toBe('error')
+    expect((await imageSearch('hello', 1, { ...options, prefer: 'tavily' })).method).toBe('error')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toContain('serper')
   })
 
   it('reports a rejected key as a failure instead of the silent free fallback', async () => {

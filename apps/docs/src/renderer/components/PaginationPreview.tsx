@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { noteRunContent } from './PageNoteAreas'
 import type {
   CommentInfo,
   HeaderFooter,
@@ -54,7 +55,7 @@ import {
   noteColumnsStyle,
   type NoteColumns,
 } from '../note-columns'
-import { cssFontFamily } from '../text-layout/font-rules'
+import { cssAnnotationFontFamily } from '../text-layout/font-rules'
 import { syncPreviewLineNumbers } from '../editor/line-numbers'
 import { syncPreviewColumnRules } from '../editor/column-rules'
 import type { EditorView } from '@tiptap/pm/view'
@@ -85,13 +86,8 @@ import {
   wordArtSvgMarkup,
 } from '../editor/hf-dom'
 import { HeaderFooterArea } from './HeaderFooterArea'
-import { HyphenatedText } from './HyphenatedText'
 import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
-import {
-  STATIC_HYPH_CLASS,
-  enforceStaticLineRules,
-  hyphenPieces,
-} from '../editor/hyphenation-static'
+import { STATIC_HYPH_CLASS, enforceStaticLineRules } from '../editor/hyphenation-static'
 import { commentInitials } from '../editor/balloon-markers'
 
 /** Word's margin label, e.g. "Commented [A1]: ". A producer that omits the
@@ -103,16 +99,6 @@ export function commentBalloonLabel(
   prefix: string,
 ): string {
   return `${prefix} [${comment ? commentInitials(comment) : ''}${no}]: `
-}
-
-/** a note run's text, cut where the document hyphenates */
-function noteRunContent(para: ReadonlyArray<{ text: string }>, index: number): React.ReactNode {
-  const pieces = hyphenPieces(para.map((run) => run.text))
-  return pieces && pieces[index].length > 1 ? (
-    <HyphenatedText pieces={pieces[index]} />
-  ) : (
-    para[index].text
-  )
 }
 
 import {
@@ -1586,9 +1572,11 @@ export function PaginationPreview({
                                             ? `${run.sizeHalfPoints / 2}pt`
                                             : undefined,
                                           ...noteRunRaise(run),
-                                          fontFamily: run.fontAscii
-                                            ? cssFontFamily(run.fontAscii)
-                                            : undefined,
+                                          fontFamily: cssAnnotationFontFamily(
+                                            run.fontAscii,
+                                            run.font,
+                                            run.text,
+                                          ),
                                           WebkitTextStroke: run.textOutline
                                             ? textOutlineCssValue(run.textOutline)
                                             : undefined,
@@ -1677,9 +1665,11 @@ export function PaginationPreview({
                                             ? `${run.sizeHalfPoints / 2}pt`
                                             : undefined,
                                           ...noteRunRaise(run),
-                                          fontFamily: run.fontAscii
-                                            ? cssFontFamily(run.fontAscii)
-                                            : undefined,
+                                          fontFamily: cssAnnotationFontFamily(
+                                            run.fontAscii,
+                                            run.font,
+                                            run.text,
+                                          ),
                                           WebkitTextStroke: run.textOutline
                                             ? textOutlineCssValue(run.textOutline)
                                             : undefined,

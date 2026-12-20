@@ -1,5 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { appLaunch } from '../resources'
 import { CliError, EXIT } from '../result'
 
@@ -29,6 +31,66 @@ export interface AppExportResult {
 
 const DEFAULT_TIMEOUT_MS = 180_000
 const STDIO_DRAIN_MS = 500
+
+/** Previews do not share Chromium's disk cache with the GUI or another call.
+ * Only a dead renderer or a crashed child warrants a single software retry.
+ * Invalid inputs, permission errors, normal cancellation and timeouts do not. */
+export async function exportPreviewPdf(
+  input: string,
+  tmpPdf: string,
+  opts: AppExportOptions,
+): Promise<void> {
+  const attempt = async (software: boolean) => {
+    const dir = mkdtempSync(join(tmpdir(), 'genoffice-preview-'))
+    try {
+      await exportViaApp(input, 'pdf', tmpPdf, {
+        ...opts,
+        env: {
+          ...(opts.env ?? process.env),
+          GENOFFICE_PREVIEW_SESSION: dir,
+          GENOFFICE_PREVIEW_SOFTWARE: software ? '1' : '0',
+        },
+      })
+    } finally {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 2 })
+      } catch {
+        opts.log?.('Could not remove the temporary preview cache')
+      }
+    }
+  }
+  try {
+    await attempt(false)
+  } catch (first) {
+    if (!(first instanceof CliError)) throw first
+    const signal = first.detail?.signal
+    const crashed =
+      (first.reason === 'app_crashed' && /^SIG(ABRT|BUS|ILL|TRAP|SEGV)$/.test(String(signal))) ||
+      /renderer stopped \((?:crashed|oom|abnormal-exit|launch-failed)\)/i.test(first.message)
+    if (!crashed) throw first
+    opts.log?.('Preview renderer stopped. Retrying once with software rendering.')
+    rmSync(tmpPdf, { force: true })
+    try {
+      await attempt(true)
+    } catch (second) {
+      if (!(second instanceof CliError)) throw second
+      throw new CliError(
+        second.code,
+        second.message,
+        {
+          ...second.detail,
+          preview_attempts: 2,
+          software_retry: true,
+          first_failure: signal ?? first.reason,
+        },
+        {
+          reason: second.reason,
+          suggestion: 'Check the reported export error before retrying this document',
+        },
+      )
+    }
+  }
+}
 
 export async function exportViaApp(
   input: string,

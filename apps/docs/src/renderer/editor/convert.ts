@@ -1790,7 +1790,12 @@ export function runsToInline(runs: Run[]): PmNode[] {
       nodes.push({
         type: 'docRuby',
         ...atomMarks,
-        attrs: { base: run.text, rt: run.ruby.rt, xml: run.ruby.xml },
+        attrs: {
+          base: run.text,
+          rt: run.ruby.rt,
+          xml: run.ruby.xml,
+          eqXml: run.ruby.eqXml ?? null,
+        },
       })
       continue
     }
@@ -4865,11 +4870,14 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
     if (node.type === 'docRuby') {
       const base = String(node.attrs?.base ?? '')
       const xml = String(node.attrs?.xml ?? '')
+      const eqXml = String(node.attrs?.eqXml ?? '')
       if (base) {
         runs.push({
           ...atomBase(node),
           text: base,
-          ...(xml ? { ruby: { rt: String(node.attrs?.rt ?? ''), xml } } : {}),
+          ...(xml
+            ? { ruby: { rt: String(node.attrs?.rt ?? ''), xml, ...(eqXml ? { eqXml } : {}) } }
+            : {}),
         })
       }
       continue

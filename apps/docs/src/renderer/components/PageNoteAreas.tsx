@@ -1,6 +1,8 @@
-import type { NoteInfo } from '@genoffice/docx-engine'
+import { rubyAlignOf, type NoteInfo, type NoteRun } from '@genoffice/docx-engine'
+import { cssAnnotationFontFamily } from '../text-layout/font-rules'
+import { rubyReadingOf } from '../editor/phonetic-guide'
 import { noteMarkText } from '../note-format'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useI18n } from '../i18n/locale'
 import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
 import {
@@ -10,6 +12,43 @@ import {
 } from '../editor/hyphenation-static'
 import { HyphenatedText } from './HyphenatedText'
 import { noteIsRtl } from '../editor/note-dom'
+
+/** a note run's text, cut where the document hyphenates */
+export function noteRunContent(
+  para: readonly NoteRun[],
+  index: number,
+  paragraph?: number,
+): React.ReactNode {
+  const { text, ruby } = para[index]
+  if (ruby) {
+    const { font, sizePt, offsetPt } = rubyReadingOf(ruby.xml)
+    return (
+      <ruby
+        className="doc-ruby"
+        data-note-para={paragraph}
+        data-note-run={paragraph === undefined ? undefined : index}
+        data-ruby-align={rubyAlignOf(ruby.xml) ?? 'center'}
+      >
+        <span className="doc-ruby-base">{text}</span>
+        <rt
+          style={{
+            fontSize: sizePt + 'pt',
+            fontFamily: cssAnnotationFontFamily(font, undefined, ruby.rt),
+            ...(offsetPt ? { position: 'relative', bottom: offsetPt + 'pt' } : {}),
+          }}
+        >
+          {ruby.rt}
+        </rt>
+      </ruby>
+    )
+  }
+  const pieces = hyphenPieces(para.map((run) => run.text))
+  return pieces && pieces[index].length > 1 ? (
+    <HyphenatedText pieces={pieces[index]} />
+  ) : (
+    para[index].text
+  )
+}
 
 /** the text ahead of a number the file puts inside the note ("(" of "(1)"), else null */
 function textBeforeInlineMark(note: NoteInfo): string | null {
@@ -44,6 +83,7 @@ function NoteRow({
   const lead = note.noRefMark ? null : textBeforeInlineMark(note)
   const body = lead === null ? note.text : note.text.slice(lead.length)
   const pieces = hyphenPieces([body])
+  const guides = note.richParas?.some((p) => p.some((r) => r.ruby)) ? note.richParas : undefined
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (hyphenation && rowRef.current) enforceStaticLineRules(rowRef.current)
@@ -58,13 +98,38 @@ function NoteRow({
     >
       {!note.noRefMark && lead === null && <sup>{marker}</sup>}
       <span className="page-note-text">
-        {lead !== null && (
+        {!guides && lead !== null && (
           <>
             {lead}
             <sup className="page-note-inline-mark">{marker}</sup>
           </>
         )}
-        {pieces ? <HyphenatedText pieces={pieces[0]} /> : body}
+        {guides ? (
+          guides.map((para, pi) => (
+            <Fragment key={pi}>
+              {pi > 0 && <br />}
+              {para.map((run, ri) => (
+                <Fragment key={ri}>
+                  {run.refMark ? (
+                    <sup className="page-note-inline-mark">{marker}</sup>
+                  ) : (
+                    <span
+                      style={{
+                        fontFamily: cssAnnotationFontFamily(run.fontAscii, run.font, run.text),
+                      }}
+                    >
+                      {noteRunContent(para, ri, pi)}
+                    </span>
+                  )}
+                </Fragment>
+              ))}
+            </Fragment>
+          ))
+        ) : pieces ? (
+          <HyphenatedText pieces={pieces[0]} />
+        ) : (
+          body
+        )}
       </span>
       <button
         className="page-note-btn"

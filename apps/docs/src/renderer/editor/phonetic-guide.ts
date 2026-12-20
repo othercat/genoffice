@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
-import { cssFontFamily } from '../text-layout/font-rules/css-chains'
+import { cssAnnotationFontFamily } from '../text-layout/font-rules/css-chains'
 import {
   generateRubyXml,
   rubyAlignOf,
@@ -11,6 +11,8 @@ import {
   setRubyReadingStyleXml,
   setRubyReadingXml,
   type RubyAlign,
+  type NoteInfo,
+  type NoteRun,
 } from '@genoffice/docx-engine'
 
 /** what a phonetic guide would be put on: a run of selected text, or a guide already there */
@@ -51,12 +53,12 @@ export function rubyReadingOf(xml: string, baseHalfPoints = DEFAULT_BASE_HALF_PO
 }
 
 /** the inline style of a guide's reading on the page; empty for one that says nothing */
-export function rubyReadingCss(xml: string): string {
+export function rubyReadingCss(xml: string, reading: string): string {
   const style = rubyReadingStyleOf(xml)
   const { font, sizePt, offsetPt } = rubyReadingOf(xml)
   return [
     style.sizeHalfPoints ? `font-size:${sizePt}pt` : '',
-    font ? `font-family:${cssFontFamily(font)}` : '',
+    font ? `font-family:${cssAnnotationFontFamily(font, undefined, reading)}` : '',
     // moved, not padded: the line keeps its height
     offsetPt > 0 ? `position:relative;bottom:${offsetPt}pt` : '',
   ]
@@ -105,6 +107,40 @@ export interface RubyEdit {
   base?: string
   align?: RubyAlign
   reading?: Partial<RubyReading>
+}
+
+/** The guide on a note row uses the same dialog and half-point units as body text. */
+export function noteRubyTarget(run: NoteRun): RubyTarget | null {
+  if (!run.ruby) return null
+  return {
+    from: 0,
+    to: 0,
+    base: run.text,
+    rt: run.ruby.rt,
+    align: rubyAlignOf(run.ruby.xml),
+    reading: rubyReadingOf(run.ruby.xml, run.sizeHalfPoints),
+  }
+}
+
+export function applyNoteRuby(note: NoteInfo, target: NoteRun, edit: RubyEdit): NoteInfo {
+  if (!note.richParas || !target.ruby || !note.richParas.some((p) => p.includes(target)))
+    return note
+  const base = edit.base?.trim() ? edit.base : target.text
+  const rt = edit.rt.trim()
+  const xml = rt ? editedRubyXml(target.ruby.xml, edit) : ''
+  if (rt && !xml) return note
+  const updated: NoteRun = {
+    ...target,
+    text: base,
+    editedGuide: target.editedGuide ?? (target.ruby.eqXml ? 'eq' : 'ruby'),
+    ruby: rt ? { rt, xml } : undefined,
+  }
+  const richParas = note.richParas.map((p) => p.map((r) => (r === target ? updated : r)))
+  const text =
+    base === target.text
+      ? note.text
+      : richParas.map((p) => p.map((r) => r.text).join('')).join('\n')
+  return { ...note, text, richParas }
 }
 
 /** the kept fragment with the edit applied; empty when a part it must change is not there */

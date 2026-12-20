@@ -178,7 +178,7 @@ describe('native admission for Genspark provider requests', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
-  it('reaches the actual provider transport (aiFetch) without changing the credential or body', async () => {
+  it('does not contact the retired issuer from the provider transport', async () => {
     const token = pass()
     const sent: { url: string; init: RequestInit }[] = []
     vi.stubGlobal(
@@ -195,11 +195,11 @@ describe('native admission for Genspark provider requests', () => {
     })
     const business = sent.find((call) => call.url === OPENAI)!
     const headers = new Headers(business.init.headers)
-    expect(headers.get('x-genspark-token-pass')).toBe(token)
+    expect(sent).toHaveLength(1)
+    expect(headers.get('x-genspark-token-pass')).toBeNull()
     expect(headers.get('authorization')).toBe('Bearer gsk-live')
     expect(headers.get('user-agent')).toBe('GenOffice')
     expect(business.init.body).toBe('{"a":1}')
-    expect(business.init.redirect).toBe('error')
   })
 })
 

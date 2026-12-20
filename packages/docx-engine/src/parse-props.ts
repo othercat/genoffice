@@ -1,6 +1,6 @@
 // Pure XML -> value readers for paragraph, run and table-cell properties
 // (no document context, no recursion into block builders).
-import { eqLayoutOf } from './eq-field'
+import { eqLayoutOf, eqRubyOf } from './eq-field'
 import {
   attrsOf,
   childrenOf,
@@ -790,7 +790,8 @@ export function onlyXeFields(xml: string): boolean {
         (/^\s*(?:IF|SKIPIF|NEXTIF)\b/.test(text) || MERGE_CONTROL_FIELD_RE.test(text))) ||
       convertibleHyperlink(text) !== null ||
       // enclosed and combined characters fold into one run that writes the field back
-      eqLayoutOf(text) !== null
+      eqLayoutOf(text) !== null ||
+      (eqRubyOf(text) !== null && !fieldsNested(xml))
     )
   })
   if (!ok) return false

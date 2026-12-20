@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { access, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
@@ -236,14 +237,29 @@ async function newestManagedCodex(root: string, platform: NodeJS.Platform): Prom
   return pool[0]?.path ?? null
 }
 
-/**
- * Finder/Dock-launched Electron inherits a minimal PATH, so the directories
- * npm, Homebrew and version managers install into are probed explicitly.
- */
-async function commonUnixBinDirs(env: NodeJS.ProcessEnv): Promise<string[]> {
+// Finder and the Dock may supply only system paths. Keep inherited private
+// tools first and use the same exclusions when starting the child process.
+function macSearchPath(path: string, home?: string): string[] {
+  const dirs = path
+    .split(':')
+    .map(cleanCliPath)
+    .filter((dir) => isAbsolute(dir) && !isInside(dir, '/opt/homebrew', 'darwin'))
+  if (home && isAbsolute(home)) {
+    const system = dirs.findIndex((dir) =>
+      ['/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].includes(dir),
+    )
+    dirs.splice(system < 0 ? dirs.length : system, 0, join(home, 'my-opt-bin', 'bin'))
+  }
+  return [...new Set(dirs)]
+}
+
+async function commonUnixBinDirs(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): Promise<string[]> {
   const home = env.HOME ?? ''
-  const dirs = ['/opt/homebrew/bin', '/usr/local/bin']
-  if (home) {
+  const dirs: string[] = []
+  if (home && isAbsolute(home)) {
     dirs.push(
       join(home, '.local', 'bin'),
       join(home, '.npm-global', 'bin'),
@@ -255,6 +271,19 @@ async function commonUnixBinDirs(env: NodeJS.ProcessEnv): Promise<string[]> {
     const versions = await readdir(nvmRoot).catch(() => [] as string[])
     for (const version of versions.sort().reverse()) dirs.push(join(nvmRoot, version, 'bin'))
   }
+  if (platform === 'darwin') {
+    const roots =
+      home && isAbsolute(home) ? [join(home, 'Applications'), '/Applications'] : ['/Applications']
+    for (const root of roots) {
+      const cli = join(root, 'ChatGPT.app', 'Contents', 'Resources', 'codex-cli')
+      dirs.push(
+        join(cli, 'CodexCLI.app', 'Contents', 'MacOS'),
+        join(cli, 'bin'),
+        join(root, 'Codex.app', 'Contents', 'Resources'),
+      )
+    }
+  }
+  dirs.push('/usr/local/bin')
   return dirs
 }
 
@@ -264,8 +293,11 @@ async function codexOnPath(
 ): Promise<string | null> {
   const pathValue = env.PATH ?? env.Path ?? env.path ?? ''
   const names = platform === 'win32' ? ['codex.exe'] : ['codex']
-  const directories = pathValue ? pathValue.split(platform === 'win32' ? ';' : delimiter) : []
-  if (platform !== 'win32') directories.push(...(await commonUnixBinDirs(env)))
+  const directories =
+    platform === 'darwin'
+      ? macSearchPath(pathValue, env.HOME)
+      : pathValue.split(platform === 'win32' ? ';' : delimiter)
+  if (platform !== 'win32') directories.push(...(await commonUnixBinDirs(env, platform)))
   for (const directory of directories) {
     const cleanDirectory = cleanCliPath(directory)
     if (!cleanDirectory) continue
@@ -274,7 +306,12 @@ async function codexOnPath(
       if (!(await fileExists(candidate))) continue
       if (platform !== 'win32') {
         try {
-          await access(candidate)
+          await access(candidate, constants.X_OK)
+          if (
+            platform === 'darwin' &&
+            isInside(await realpath(candidate), '/opt/homebrew', platform)
+          )
+            continue
         } catch {
           continue
         }
@@ -299,7 +336,7 @@ export async function resolveCodexCliPath(
   const managedRoot = options.managedInstallRoot ?? managedCodexRoot(platform, env)
   const configured = cleanCliPath(configuredPath)
 
-  if (configured) {
+  if (configured && !(platform === 'darwin' && configured === 'codex')) {
     const configuredExecutable =
       isAbsolute(configured) && (await stat(configured).catch(() => null))?.isDirectory()
         ? join(configured, platform === 'win32' ? 'codex.exe' : 'codex')
@@ -349,8 +386,12 @@ function codexChildEnv(cliPath: string): NodeJS.ProcessEnv {
   // Electron on Windows can omit HOME even though USERPROFILE is present. The
   // native Codex launcher uses HOME to find its normal login/config directory.
   if (process.platform === 'win32' && !env.HOME && env.USERPROFILE) env.HOME = env.USERPROFILE
-  if (isAbsolute(cliPath)) {
-    const key = Object.keys(env).find((name) => name.toLowerCase() === 'path') ?? 'PATH'
+  const key = Object.keys(env).find((name) => name.toLowerCase() === 'path') ?? 'PATH'
+  if (process.platform === 'darwin') {
+    const dirs = macSearchPath(env[key] ?? '/usr/bin:/bin', env.HOME)
+    if (isAbsolute(cliPath)) dirs.unshift(dirname(cliPath))
+    env[key] = [...new Set(dirs)].join(':')
+  } else if (isAbsolute(cliPath)) {
     env[key] = `${dirname(cliPath)}${delimiter}${env[key] ?? ''}`
   }
   return env

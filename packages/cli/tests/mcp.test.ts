@@ -8,7 +8,13 @@ import { DECK_TOOLS } from '../src/mcp/deck'
 import { loadCatalog } from '../src/commands/guide'
 import type { GuideDomain } from '../src/op-catalog'
 import { forbiddenConstructs } from '../src/mcp/op-schemas'
-import { createContext, disposeContext, runJson, type McpContext } from '../src/mcp/run'
+import {
+  createContext,
+  disposeContext,
+  imageBlocks,
+  runJson,
+  type McpContext,
+} from '../src/mcp/run'
 import { createMcpServer } from '../src/mcp/server'
 import {
   buildArgv,
@@ -153,6 +159,29 @@ describe('mcp server', () => {
     const text = content.find((c) => c.type === 'text')?.text ?? ''
     return { isError: r.isError === true, content, text, json: () => JSON.parse(text) }
   }
+
+  it('keeps the rendered files when the client opts out of inline images or requests high resolution', async () => {
+    const file = writeMinimalPdf(join(dir, 'preview.pdf'))
+    const out = join(dir, 'previews')
+    const ordinary = await call('render', { file, out })
+    expect(ordinary.content.some((b) => b.type === 'image')).toBe(true)
+    for (const extra of [{ inline_images: false }, { scale: 4 }]) {
+      const reply = await call('render', { file, out, ...extra })
+      expect(reply.isError).toBe(false)
+      expect(reply.content.some((b) => b.type === 'image')).toBe(false)
+      expect(existsSync(reply.json().detail.files[0].path)).toBe(true)
+    }
+    const path = ordinary.json().detail.files[0].path
+    const previews = Array.from({ length: 5 }, () => ({ path, width: 612, height: 792 }))
+    const blocks = imageBlocks({
+      command: 'render',
+      status: 'ok',
+      summary: 'ok',
+      detail: { files: [{ path: join(dir, 'gone.png') }, ...previews] },
+    })
+    expect(blocks.images).toHaveLength(4)
+    expect(blocks.omitted).toBe(2)
+  })
 
   it('lists the command tools and the deck tools with schemas', async () => {
     const { tools } = await client.listTools()
