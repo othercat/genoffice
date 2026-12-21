@@ -25,7 +25,7 @@
       "note": "w:rtl neutral run sized by szCs: an 11pt strip"
     },
     {
-      "kind": "pageTextTopDeltaPt",
+      "kind": "pageLineTopDeltaPt",
       "page": 1,
       "control": 2,
       "expect": -6,

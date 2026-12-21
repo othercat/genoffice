@@ -25,7 +25,7 @@
       "note": "inherited header keeps the portrait width: still two lines"
     },
     {
-      "kind": "pageTextTopDeltaPt",
+      "kind": "pageLineTopDeltaPt",
       "page": 2,
       "control": 1,
       "expect": 0,
@@ -39,7 +39,7 @@
       "note": "own header spans the landscape column: one line"
     },
     {
-      "kind": "pageTextTopDeltaPt",
+      "kind": "pageLineTopDeltaPt",
       "page": 3,
       "control": 1,
       "expect": -13.44,

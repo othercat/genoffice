@@ -275,9 +275,14 @@ async function pageTextTopPt(
             const p = t.parentElement?.closest('p')
             if (!p) throw new Error('expected a body paragraph')
             const cs = getComputedStyle(p)
-            // Use the fragment, since one paragraph can cross a page gap.
+            // Range glyph rectangles snap to device pixels. Prefer the
+            // fractional flow box, except for a continuation after a gap.
+            const shift = parseFloat(cs.top) || 0
+            const origin = (p.getBoundingClientRect().top - wr.top) / zoom - shift
             const line =
-              y - (parseFloat(cs.top) || 0) - (parseFloat(cs.lineHeight) - r.height / zoom) / 2
+              origin >= f.top - 0.5
+                ? origin + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0)
+                : y - shift - (parseFloat(cs.lineHeight) - r.height / zoom) / 2
             if (line >= f.top - 0.5) best = Math.min(best, line)
           } else if (y < best) best = y
         }
@@ -531,11 +536,13 @@ test.describe('executable Word truths (rendered)', () => {
               expect.soft(got.inside, `${label}: ${got.detail}`).toBe(c.expect)
               break
             }
+            case 'pageLineTopDeltaPt':
             case 'pageTextTopDeltaPt': {
-              // against a control page: independent of the face's ascent convention
+              // Compare the same metric as the two absolute positions.
+              const part = c.kind === 'pageLineTopDeltaPt' ? 'line' : 'body'
               const got =
-                (await pageTextTopPt(editorPage, c.page!)) -
-                (await pageTextTopPt(editorPage, c.control!))
+                (await pageTextTopPt(editorPage, c.page!, part)) -
+                (await pageTextTopPt(editorPage, c.control!, part))
               expect
                 .soft(Math.abs(got - (c.expect as number)), `${label}: ${got.toFixed(2)}pt`)
                 .toBeLessThanOrEqual(c.tol ?? 0.6)

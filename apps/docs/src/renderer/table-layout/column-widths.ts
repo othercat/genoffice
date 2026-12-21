@@ -122,7 +122,7 @@ export function layoutTableColumns(
     !nested &&
     !model.floatSide &&
     model.dxaWidth &&
-    model.contentAutofit &&
+    model.legacyDxaPlaceholder &&
     widths?.length
   ) {
     const total = widths.reduce((a, b) => a + b, 0)

@@ -250,6 +250,13 @@ describe('content autofit flag', () => {
         `<w:tr>${tc('a') + tc('b')}</w:tr></w:tbl>`,
     )
     expect(dxa.contentAutofit).toBeUndefined()
+    expect(dxa.legacyDxaPlaceholder).toBe(true)
+    const saved = await tableOf(
+      '<w:tbl><w:tblPr><w:tblW w:w="7920" w:type="dxa"/></w:tblPr>' +
+        gridXml([2960, 4960]) +
+        `<w:tr>${tc('a')}${tc('b')}</w:tr></w:tbl>`,
+    )
+    expect(saved.legacyDxaPlaceholder).toBeUndefined()
   })
 })
 

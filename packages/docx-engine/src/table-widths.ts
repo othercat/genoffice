@@ -408,6 +408,7 @@ type TableWidthFields = Pick<
   | 'autoLayout'
   | 'layoutGrid'
   | 'contentAutofit'
+  | 'legacyDxaPlaceholder'
   | 'autoFit'
   | 'fixedLayout'
   | 'dxaWidth'
@@ -451,8 +452,10 @@ export function tableWidthFields(
   // consults the generator's grid (probe 2026-10-20: uniform and skewed grids
   // give identical columns)
   const dxaPlaceholder = uniformGrid && tblWType === 'dxa' && tblWValue > 0
-  if (!fixedLayout && (widthPct || dxaPlaceholder) && tableLacksTcW(tbl))
-    model.contentAutofit = true
+  if (!fixedLayout && (widthPct || dxaPlaceholder) && tableLacksTcW(tbl)) {
+    if (widthPct) model.contentAutofit = true
+    else model.legacyDxaPlaceholder = true
+  }
   model.autoFit =
     fixedLayout || (!autoWidth && !widthPct) ? 'fixed' : widthPct === 100 ? 'window' : 'contents'
   if (fixedLayout) model.fixedLayout = true

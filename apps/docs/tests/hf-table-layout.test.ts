@@ -318,8 +318,8 @@ describe('strip run faces from the paragraph style', () => {
     expect(hfRunFace({ text: 'x', effective: dd } as never).sizeHalfPoints).toBeUndefined()
   })
 
-  it('a w:rtl run of only digits, dashes and spaces keeps the strip default size', () => {
-    // footer "- 9 -" under Normal sz=32 szCs=22: Word draws it 16pt, not the 11pt szCs
+  it('a w:rtl run of only digits, dashes and spaces uses the style szCs', () => {
+    // Word probe render-hf-rtl-neutral-size: both dashes and digits use 11pt.
     const cs = {
       ...effective,
       cs: true,
@@ -327,8 +327,14 @@ describe('strip run faces from the paragraph style', () => {
       fonts: { ascii: 'Traditional Arabic', cs: 'Traditional Arabic' },
       source: { ...effective.source, cs: 'direct' },
     }
-    expect(hfRunFace({ text: '\u2014 9 \u2014', effective: cs } as never)).toEqual({})
-    expect(hfRunFace({ text: '  ', effective: cs } as never)).toEqual({})
+    expect(hfRunFace({ text: '\u2014 9 \u2014', effective: cs } as never)).toEqual({
+      sizeHalfPoints: 22,
+      fontAscii: 'Traditional Arabic',
+    })
+    expect(hfRunFace({ text: '  ', effective: cs } as never)).toEqual({
+      sizeHalfPoints: 22,
+      fontAscii: 'Traditional Arabic',
+    })
     expect(hfRunFace({ text: 'page', effective: cs } as never)).toEqual({
       sizeHalfPoints: 22,
       fontAscii: 'Traditional Arabic',

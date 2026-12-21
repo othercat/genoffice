@@ -2043,9 +2043,11 @@ export interface TableModel {
   /** colWidthsTwips are the unequal w:tblGrid Word saved for an autofit (tblW auto or dxa) table: Word's own
    * layout, already sized to its words, so display widens a column only past a true overflow */
   layoutGrid?: boolean
-  /** autofit pct table or uniform dxa placeholder with no w:tcW on any cell: Word ignores the grid and sizes the columns
+  /** autofit pct table with no w:tcW on any cell: Word ignores the grid and sizes the columns
    * from their content (min/max-content distribution), so display must do the same */
   contentAutofit?: boolean
+  /** Uniform absolute grid without cell widths. Only legacy layout distributes it by content. */
+  legacyDxaPlaceholder?: boolean
   /** editable Word AutoFit mode (w:tblLayout + w:tblW) */
   autoFit?: TableAutoFitMode
   /** explicit positive w:tblW type="dxa" without a fixed layout: Word draws a left-aligned

@@ -8468,7 +8468,9 @@ function hfParagraphs(
     // Word lays an inline picture out at its run position (after a tab, on the
     // text line). Picture-only lines with spacing also need their paragraph.
     const inline = tableMedia && hasDeepChildOutside(pNode, WP_INLINE, TXBX_CONTENT)
-    const format = inline && !runs.length ? hfStyledParaFormat(pNode, ctx) : undefined
+    // Generic paragraph defaults must not move a standalone logo off the
+    // part image list (which also carries its crop and alignment).
+    const format = inline && !runs.length ? hfParaStyleLayers(pNode, styles).direct : undefined
     if (
       inline &&
       (runs.length || format?.spaceAfter || format?.spaceBefore || (format?.lineSpacing ?? 1) > 1)

@@ -1391,12 +1391,10 @@ export function hfRunFace(run: Run): {
   color?: string
 } {
   const eff = run.effective
-  // a w:rtl run of only neutral characters (page number, dashes, spaces) is
-  // not sized by the style's szCs: Word draws a footer "- 9 -" under Normal
-  // sz=32 szCs=22 at 16pt (measured 2026-10-28), so the strip default stands
-  const neutralCs = eff?.cs === true && !/\p{L}/u.test(run.text ?? '')
+  // The resolver already selects szCs for RTL, including neutral page
+  // numbers (Word probe render-hf-rtl-neutral-size).
   const fromStyle = (key: string) =>
-    !neutralCs && (eff?.source[key] === 'paraStyle' || eff?.source[key] === 'tableStyle')
+    eff?.source[key] === 'paraStyle' || eff?.source[key] === 'tableStyle'
   const sizeHalfPoints =
     run.sizeHalfPoints ?? (fromStyle('sizeHalfPoints') ? eff?.sizeHalfPoints : undefined)
   const fontAscii = run.fontAscii ?? (fromStyle('ascii') ? eff?.fonts.ascii : undefined)
@@ -1437,7 +1435,26 @@ export interface HfLayoutParagraph {
 
 /** the strip runs with their style-resolved display face (hfRunFace) */
 export function hfFacedRuns(runs: readonly Run[]): Run[] {
-  return runs.map((r) => ({ ...r, ...hfRunFace(r) }))
+  return runs.flatMap((r) => {
+    const faced = { ...r, ...hfRunFace(r) }
+    // The ASCII digits of a neutral RTL page number use the Latin face
+    // at the CS size. Both faces contribute to the strip's line height.
+    if (!r.cs || !r.csFont || !/[0-9]/.test(r.text) || /\p{L}/u.test(r.text)) return [faced]
+    return r.text
+      .split(/([0-9]+)/)
+      .filter(Boolean)
+      .map((text) =>
+        /^[0-9]/.test(text)
+          ? {
+              ...faced,
+              text,
+              cs: false,
+              csFont: undefined,
+              fontAscii: faced.fontAscii ?? r.effective?.fonts.ascii,
+            }
+          : { ...faced, text },
+      )
+  })
 }
 
 /**
