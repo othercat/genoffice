@@ -274,10 +274,9 @@ test('Page Up and Page Down move the caret by a screen, and the window, section 
   const { dir, docPath } = await newDoc(LONG_BODY)
   const { launched, page } = await open(docPath, userDataDir)
   try {
-    // Keep both screen moves off a paper seam on small CI displays.
-    // The shell's default window can otherwise be clamped by the work area.
-    await launched.app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0].setContentSize(1100, 700)
+    // The second screen lands in the paper gap at this pane height.
+    await page.locator('.editor-scroll').evaluate((pane) => {
+      pane.style.maxHeight = '500px'
     })
     await page.evaluate(async () => {
       await document.fonts.ready

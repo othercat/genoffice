@@ -60,12 +60,21 @@ function posInWindow(view: EditorView, left: number, top: number, step: 1 | -1):
   return null
 }
 
+// A hit in a page gap snaps to a nearby paragraph. Carry the intended
+// screen point across consecutive moves so this snap does not accumulate.
+// Changing the selection, scrolling or resizing invalidates the point.
+type ScreenGoal = { x: number; y: number; scroll: number; width: number; height: number }
+const screenGoals = new WeakMap<Selection, ScreenGoal>()
+
 /**
  * Word's PageUp / PageDown and StartOfWindow / EndOfWindow. They are moves in
  * the window, not in the document: the pane scrolls first and the caret takes
  * the position under the point it should land on.
  */
-function windowTarget(view: EditorView, to: CaretTarget): number | null {
+function windowTarget(
+  view: EditorView,
+  to: CaretTarget,
+): { pos: number; goal?: ScreenGoal } | null {
   const pane = view.dom.closest<HTMLElement>('.editor-scroll')
   if (!pane) return null
   const frame = pane.getBoundingClientRect()
@@ -76,30 +85,52 @@ function windowTarget(view: EditorView, to: CaretTarget): number | null {
     const left = end
       ? Math.min(page.right, frame.right) - inset
       : Math.max(page.left, frame.left) + inset
-    return posInWindow(view, left, end ? frame.bottom - inset : frame.top + inset, end ? -1 : 1)
+    const pos = posInWindow(
+      view,
+      left,
+      end ? frame.bottom - inset : frame.top + inset,
+      end ? -1 : 1,
+    )
+    return pos === null ? null : { pos }
   }
   const dir = to === 'screen-down' ? 1 : -1
-  const caret = view.coordsAtPos(view.state.selection.head)
   const before = pane.scrollTop
+  const prior = screenGoals.get(view.state.selection)
+  const { width, height } = frame
+  let x: number, y: number
+  if (prior && prior.scroll === before && prior.width === width && prior.height === height) {
+    x = prior.x
+    y = prior.y
+  } else {
+    const caret = view.coordsAtPos(view.state.selection.head)
+    x = caret.left - frame.left
+    y = (caret.top + caret.bottom) / 2 - frame.top
+  }
   pane.scrollTop = before + dir * pane.clientHeight
   const scrolled = pane.scrollTop - before
   if (scrolled === 0)
-    return (dir > 0 ? Selection.atEnd(view.state.doc) : Selection.atStart(view.state.doc)).head
+    return {
+      pos: (dir > 0 ? Selection.atEnd(view.state.doc) : Selection.atStart(view.state.doc)).head,
+    }
   // the caret keeps its place in the window; what the pane could not scroll, the caret travels
-  const wanted = (caret.top + caret.bottom) / 2 + dir * pane.clientHeight - scrolled
+  const wanted = frame.top + y + dir * pane.clientHeight - scrolled
   const top = Math.max(frame.top + inset, Math.min(frame.bottom - inset, wanted))
-  return posInWindow(view, caret.left, top, dir > 0 ? -1 : 1)
+  const pos = posInWindow(view, frame.left + x, top, dir > 0 ? -1 : 1)
+  return pos === null
+    ? null
+    : { pos, goal: { x, y: top - frame.top, scroll: pane.scrollTop, width, height } }
 }
 
 export function moveCaret(editor: Editor, to: CaretTarget, extend: boolean): void {
   const { state, view } = editor
   if (to === 'screen-up' || to === 'screen-down' || to === 'window-start' || to === 'window-end') {
-    const head = windowTarget(view, to)
-    if (head === null) return
-    const $to = state.doc.resolve(head)
+    const target = windowTarget(view, to)
+    if (!target) return
+    const $to = state.doc.resolve(target.pos)
     const selection = extend
       ? TextSelection.between(state.doc.resolve(state.selection.anchor), $to)
       : TextSelection.near($to, to === 'window-end' ? -1 : 1)
+    if (target.goal) screenGoals.set(selection, target.goal)
     view.dispatch(state.tr.setSelection(selection))
     return
   }
