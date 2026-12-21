@@ -32,8 +32,7 @@
       "to": 4,
       "expect": 25.2,
       "tol": 0.3,
-      "status": "failing",
-      "note": "eleventh tab past the edge + 'end': Word wraps the tab and 'end' lands on the first stop of a second line; gen pins it flush right on one line"
+      "note": "eleventh tab past the edge + 'end': Word wraps the tab and 'end' lands on the first stop of a second line"
     },
     {
       "kind": "textTopDeltaPt",

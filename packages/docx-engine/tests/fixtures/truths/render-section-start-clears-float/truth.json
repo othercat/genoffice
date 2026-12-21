@@ -38,12 +38,10 @@
       "expect": 2
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 72.53,
-      "tol": 0.6,
-      "status": "failing",
-      "note": "runner reads 74.84pt for the table-first page (cell padding sits above the glyph box); the T2 block model lands on page 2 but the DOM text walk finds page 2 text 371pt down: the previous section float is still in the DOM flow of page 2"
+      "tol": 0.6
     },
     {
       "kind": "pageTextTopDeltaPt",
@@ -51,8 +49,7 @@
       "control": 1,
       "expect": 0,
       "tol": 0.6,
-      "note": "T2 sits at the body top, not under the previous section's float; gen 371.19pt: see the page 1 case",
-      "status": "failing"
+      "note": "T2 sits at the body top, not under the previous section's float"
     }
   ],
   "docx": "probe.docx"

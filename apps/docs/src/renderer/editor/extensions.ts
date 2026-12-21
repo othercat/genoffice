@@ -984,6 +984,8 @@ export const DocInlineImage = Node.create({
     const px = (v: number) => `${v.toFixed(1)}px`
     const wrap = node.attrs.wrap as string | null
     const geom = resolveAnchor(runPictureAnchor(node.attrs), {}, RUN_PICTURE_CTX)
+    const charX = node.attrs.relH === 'character' && geom.x != null
+    if (charX) attrs['data-character-x'] = '1'
     const pageRelV = geom.pageRelY
     if (wrap === 'front' || wrap === 'behind') {
       // no-wrap / behind-text anchor: absolute overlay at the anchor offset from
@@ -1023,13 +1025,15 @@ export const DocInlineImage = Node.create({
       // box: the host hands its start margin over as --anchor-ind (WT L400).
       // wp:align center / right (no page-height channel for a run picture's
       // centre / bottom Y) place against the host box like the picture block
-      const dx = pageRelX
-        ? `calc(${px(left - lx)}${geom.xOrigin === 'page' ? ' - var(--doc-margin-left,0px)' : ''} - var(--page-rel-x-undo,0px))`
-        : geom.xAlign === 'center'
-          ? `calc(50% - ${px(w / 2)})`
-          : geom.xAlign === 'right'
-            ? `calc(100% - ${px(w)})`
-            : `calc(${px(left - lx)} - var(--anchor-ind,0px))`
+      const dx = charX
+        ? `calc(${px(left - lx)} + var(--character-x,0px))`
+        : pageRelX
+          ? `calc(${px(left - lx)}${geom.xOrigin === 'page' ? ' - var(--doc-margin-left,0px)' : ''} - var(--page-rel-x-undo,0px))`
+          : geom.xAlign === 'center'
+            ? `calc(50% - ${px(w / 2)})`
+            : geom.xAlign === 'right'
+              ? `calc(100% - ${px(w)})`
+              : `calc(${px(left - lx)} - var(--anchor-ind,0px))`
       styles.push(
         `position:absolute;left:${px(lx)};top:${px(ty)}`,
         `transform:translate(${dx}, ${dy})${xf.length ? ` ${xf.join(' ')}` : ''}`,
@@ -1079,7 +1083,7 @@ export const DocInlineImage = Node.create({
     // before the column; a column X measures from the column, so the float's
     // containing block (the host's indented box) hands its inset back (WT L400)
     const pageX = geom.xOrigin === 'page' ? ' - var(--doc-margin-left,0px)' : ''
-    const colX = pageX ? '' : ANCHOR_IND_SUB
+    const colX = charX ? ' + var(--character-x,0px)' : pageX ? '' : ANCHOR_IND_SUB
     // paper right edge in column coordinates: the host box (100%) plus what its
     // indent (and, for a float, its list padding) took off the column
     const colW = (pageX: string, pad = true): string =>
@@ -1090,7 +1094,7 @@ export const DocInlineImage = Node.create({
       if (wrap.endsWith('-right') && w > 0) {
         const inset = pageX
           ? `100% - ${px(tx + w)} + var(--doc-margin-left,0px)`
-          : `100% - calc(${px(tx + w)}${ANCHOR_IND_SUB})`
+          : `100% - calc(${px(tx + w)}${colX})`
         margin.right = `max(${inset}, -1 * var(--doc-margin-right,0px))`
         styles.push('max-width:none')
       } else if (wrap.endsWith('-left')) {
@@ -1131,7 +1135,7 @@ export const DocInlineImage = Node.create({
         if (tx != null) {
           // the overlay positions from the host's padding edge: list padding stays
           styles.push(
-            `--obs-left:calc(clamp(-1 * var(--doc-margin-left,0px), ${px(tx)}${pageX}, ${colW(pageX, false)} - ${px(w)})${pageX ? '' : ' - var(--anchor-ind,0px)'})`,
+            `--obs-left:calc(clamp(-1 * var(--doc-margin-left,0px), ${px(tx)}${pageX}, ${colW(pageX, false)} - ${px(w)})${charX ? colX : pageX ? '' : ' - var(--anchor-ind,0px)'})`,
           )
           attrs['data-obs-x'] = tx.toFixed(1)
           if (pageX) attrs['data-obs-x-from'] = 'page'
@@ -5528,7 +5532,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
           ? `calc(${px.toFixed(1)}px - var(--doc-margin-top,0px))`
           : `${px.toFixed(1)}px`
       imgFloatPos = `left:${tx.toFixed(1)}px;top:${aboveAnchor(ty)}`
-      attrs.style = `${attrs.style ? `${attrs.style};` : ''}min-height:${aboveAnchor(Math.max(0, bottom))}`
+      attrs.style = `${attrs.style ? `${attrs.style};` : ''}min-height:${!pageRelV && ty >= 0 ? `calc(${aboveAnchor(bottom)} + 1lh)` : aboveAnchor(Math.max(0, bottom))}`
     } else if (imageWrap) {
       // In-flow wraps (square/tight/through/topBottom) honor a numeric
       // posOffset so a dragged picture stays where it was dropped (Word

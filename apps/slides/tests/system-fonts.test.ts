@@ -54,7 +54,9 @@ describe.runIf(mac)(
     const m = createSystemFontMetrics()
 
     it('Japanese font requests resolve to matching system faces', () => {
-      const yuSans = office ? /^Yu Gothic/ : /^Hiragino Sans$/
+      // macOS can install YuGothic separately from Office's Yu Gothic collection.
+      const yuSans =
+        office || familyAvailable('YuGothic') ? /^Yu ?Gothic( Medium)?$/ : /^Hiragino Sans$/
       expect(m.displayFamily!(style('游ゴシック'))).toMatch(yuSans)
       expect(m.displayFamily!(style('Yu Gothic'))).toMatch(yuSans)
       expect(m.displayFamily!(style('メイリオ'))).toMatch(office ? /Meiryo/ : /^Hiragino Sans$/)
@@ -69,9 +71,15 @@ describe.runIf(mac)(
 
     it('a missing Japanese sans substitutes to the plain Yu Gothic face, not the narrow-kana UI face', () => {
       const fam = m.displayFamily!(style('BIZ UDPGothic'))
-      expect(fam).toMatch(office ? /^Yu Gothic( Medium)?$|^Hiragino Sans$/ : /^Hiragino Sans$/)
+      expect(fam).toMatch(
+        office || familyAvailable('YuGothic')
+          ? /^Yu ?Gothic( Medium)?$|^Hiragino Sans$/
+          : /^Hiragino Sans$/,
+      )
       expect(fam).not.toMatch(/UI/)
-      expect(m.displayFamily!(style('Yu Gothic UI'))).toMatch(office ? /Yu Gothic UI/ : /Hiragino/)
+      const ui = m.displayFamily!(style('Yu Gothic UI'))
+      if (office) expect(ui).toMatch(/Yu Gothic UI/)
+      else expect(ui).toMatch(familyAvailable('YuGothic') ? /^YuGothic$/ : /Hiragino/)
     })
 
     it('SinoType (ST*) families resolve to the matching macOS faces, not Calibri', () => {

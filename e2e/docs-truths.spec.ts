@@ -18,6 +18,7 @@ const TRUTHS_DIR = resolve(__dirname, '../packages/docx-engine/tests/fixtures/tr
 const PT_PER_PX = 72 / 96
 
 interface TruthCase {
+  render?: boolean
   kind: string
   note?: string
   tol?: number
@@ -28,7 +29,6 @@ interface TruthCase {
   to?: number
   nth?: number
   expect: unknown
-  status?: 'failing'
 }
 
 interface Truth {
@@ -69,7 +69,9 @@ const truths: Truth[] = readdirSync(TRUTHS_DIR, { withFileTypes: true })
     ...(JSON.parse(readFileSync(join(TRUTHS_DIR, d.name, 'truth.json'), 'utf8')) as Truth),
     dir: join(TRUTHS_DIR, d.name),
   }))
-  .filter((t) => t.class === 'render')
+  // Pure fixtures can include assertions needing real line boxes or page parity.
+  .map((t) => (t.class === 'render' ? t : { ...t, cases: t.cases.filter((c) => c.render) }))
+  .filter((t) => t.cases.length > 0)
   .sort((a, b) => a.id.localeCompare(b.id))
 
 /** wait until pagination stops mutating: page count, last-page bottom and block geometry stable */
@@ -202,7 +204,7 @@ async function pictureBoxPt(
 async function pageTextTopPt(
   page: Page,
   pageNo: number,
-  part: 'body' | 'header' = 'body',
+  part: 'body' | 'header' | 'line' = 'body',
 ): Promise<number> {
   return page.evaluate(
     ({ n, part }) => {
@@ -219,7 +221,12 @@ async function pageTextTopPt(
           const r = g.getBoundingClientRect()
           const cs = getComputedStyle(g)
           return {
-            top: (r.top - wr.top) / zoom,
+            // An inline break inherits its host paragraph's relative ink shift.
+            top:
+              (r.top - wr.top) / zoom -
+              (part === 'line' && g.closest('p')
+                ? parseFloat(getComputedStyle(g.closest('p')!).top) || 0
+                : 0),
             height: r.height / zoom,
             mb: parseFloat(cs.getPropertyValue('--gap-mb')) || 0,
             mt: parseFloat(cs.getPropertyValue('--gap-mt')) || 0,
@@ -261,7 +268,18 @@ async function pageTextTopPt(
         for (const r of Array.from(range.getClientRects())) {
           const y = (r.top - wr.top) / zoom
           if (r.height === 0 || y < f.top - 0.5 || y >= f.bottom) continue
-          if (y < best) best = y
+          // For single-spaced Calibri the Word PDF span starts at the line edge.
+          // Chromium Range instead reports an inset font box plus the ink-only
+          // relative shift. Use the first text-bearing paragraph's flow origin.
+          if (part === 'line') {
+            const p = t.parentElement?.closest('p')
+            if (!p) throw new Error('expected a body paragraph')
+            const cs = getComputedStyle(p)
+            // Use the fragment, since one paragraph can cross a page gap.
+            const line =
+              y - (parseFloat(cs.top) || 0) - (parseFloat(cs.lineHeight) - r.height / zoom) / 2
+            if (line >= f.top - 0.5) best = Math.min(best, line)
+          } else if (y < best) best = y
         }
       }
       if (best === Infinity) throw new Error(`no ${part} text on page ${n}`)
@@ -327,9 +345,12 @@ async function nestedTableTopPt(page: Page, docxIndex: number, nth: number): Pro
       const nested = document.querySelectorAll<HTMLElement>(`${sel} td table`)[nth]
       if (!nested) throw new Error(`no nested table ${nth} in ${sel}`)
       const td = nested.closest('td')!
-      const cs = getComputedStyle(td)
-      const contentTop =
-        td.getBoundingClientRect().top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop)
+      // The nested host begins at the actual cell content edge, including
+      // collapsed half-borders and fractional row border compensation.
+      const host = nested.closest('.doc-nested-table')
+      if (!host || host.parentElement !== td || td.firstElementChild !== host)
+        throw new Error('expected leading nested table')
+      const contentTop = host.getBoundingClientRect().top
       const zoomHost = td.closest('.doc-zoom') as HTMLElement | null
       const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
       return (((nested.getBoundingClientRect().top - contentTop) / zoom) * 72) / 96
@@ -338,8 +359,8 @@ async function nestedTableTopPt(page: Page, docxIndex: number, nth: number): Pro
   )
 }
 
-/** height (pt) of the nth equation box of a block: the inline-math span wraps the
- *  MathML, so its border box is the equation's line extents */
+/** Word's PDF records the union of the Cambria Math run boxes, excluding
+ * paragraph leading. A zero-size MathML space exposes each row baseline. */
 async function mathBoxPt(page: Page, docxIndex: number, nth: number): Promise<number> {
   return page.evaluate(
     ({ sel, nth }) => {
@@ -347,7 +368,30 @@ async function mathBoxPt(page: Page, docxIndex: number, nth: number): Promise<nu
       if (!el) throw new Error(`no equation ${nth} in ${sel}`)
       const zoomHost = el.closest('.doc-zoom') as HTMLElement | null
       const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
-      return ((el.getBoundingClientRect().height / zoom) * 72) / 96
+      const clone = el.cloneNode(true) as HTMLElement
+      clone.style.cssText += ';position:absolute;visibility:hidden;pointer-events:none'
+      const probes = Array.from(clone.querySelectorAll('mrow'))
+        .filter((row) => row.querySelector(':scope > mi, :scope > mo, :scope > mn'))
+        .map((row) => {
+          const marker = document.createElementNS(row.namespaceURI, 'mspace')
+          row.append(marker)
+          return marker
+        })
+      if (!probes.length) throw new Error('expected equation rows with text')
+      el.after(clone)
+      try {
+        let top = Infinity
+        let bottom = -Infinity
+        for (const probe of probes) {
+          const baseline = probe.getBoundingClientRect().top / zoom
+          const em = parseFloat(getComputedStyle(probe).fontSize)
+          top = Math.min(top, baseline - 0.95 * em)
+          bottom = Math.max(bottom, baseline + 0.222 * em)
+        }
+        return ((bottom - top) * 72) / 96
+      } finally {
+        clone.remove()
+      }
     },
     { sel: BLOCK_SEL(docxIndex), nth },
   )
@@ -404,10 +448,16 @@ test.describe('executable Word truths (rendered)', () => {
           dbg.loopStops ?? 0,
           `follow-up chain refused as a loop: ${dbg.retriggerLog.join(' > ')}`,
         ).toBe(0)
+        // On first layout, new section widths invalidate the header obstacles
+        // measured before those widths were applied. Only that sequence needs
+        // a second pass. A settled document must still remeasure in one.
+        const widthReflow = dbg.retriggerLog.join('>') === 'obstacles>width>obstacles'
+        expect(again.followUps, 'settled re-measure').toBeLessThanOrEqual(1)
+        expect(again.gapBoundaryMismatch ?? 0, 're-measured page boundaries').toBe(0)
         expect(
           dbg.followUps,
           `follow-up chain ${dbg.retriggerLog.join(' > ')}`,
-        ).toBeLessThanOrEqual(1)
+        ).toBeLessThanOrEqual(widthReflow ? 2 : 1)
         for (let i = 1; i < dbg.retriggerLog.length; i++) {
           expect(dbg.retriggerLog[i], `re-trigger chain ${dbg.retriggerLog.join(' > ')}`).not.toBe(
             dbg.retriggerLog[i - 1],
@@ -415,17 +465,55 @@ test.describe('executable Word truths (rendered)', () => {
         }
 
         for (const c of t.cases) {
-          if (c.status === 'failing') continue
           const label = `${c.kind}${c.note ? ` - ${c.note}` : ''}`
           switch (c.kind) {
+            case 'anchorPt':
+            case 'floatTableGeom': {
+              const box = await editorPage.evaluate(
+                ({ sel, picture }) => {
+                  const block = document.querySelector<HTMLElement>(sel)!
+                  const el = picture ? block.querySelector('img')! : block
+                  const paper = block.closest('.doc-page')!
+                  const zoom = parseFloat(getComputedStyle(block.closest('.doc-zoom')!).zoom) || 1
+                  const rect = el.getBoundingClientRect()
+                  const origin = paper.getBoundingClientRect().left
+                  return {
+                    left: (rect.left - origin) / zoom,
+                    right: (rect.right - origin) / zoom,
+                    side: getComputedStyle(el).cssFloat,
+                  }
+                },
+                { sel: BLOCK_SEL(c.block!), picture: c.kind === 'anchorPt' },
+              )
+              const expected = c.expect as {
+                x?: number
+                left?: number
+                right?: number
+                side?: string
+              }
+              expect
+                .soft(Math.abs(box.left * PT_PER_PX - (expected.x ?? expected.left!)), label)
+                .toBeLessThanOrEqual(c.tol ?? 1)
+              if (expected.right !== undefined)
+                expect
+                  .soft(Math.abs(box.right * PT_PER_PX - expected.right), label)
+                  .toBeLessThanOrEqual(c.tol ?? 1)
+              if (expected.side) expect.soft(box.side, label).toBe(expected.side)
+              break
+            }
             case 'pages':
               expect.soft(dbg.slices.length, label).toBe(c.expect)
               break
             case 'blockPage':
               expect.soft(pageOfBlock(dbg, c.block!), label).toBe(c.expect)
               break
+            case 'pageLineTopPt':
             case 'pageTextTopPt': {
-              const got = await pageTextTopPt(editorPage, c.page!)
+              const got = await pageTextTopPt(
+                editorPage,
+                c.page!,
+                c.kind === 'pageLineTopPt' ? 'line' : 'body',
+              )
               expect
                 .soft(Math.abs(got - (c.expect as number)), `${label}: ${got.toFixed(2)}pt`)
                 .toBeLessThanOrEqual(c.tol ?? 0.6)
@@ -451,6 +539,28 @@ test.describe('executable Word truths (rendered)', () => {
               expect
                 .soft(Math.abs(got - (c.expect as number)), `${label}: ${got.toFixed(2)}pt`)
                 .toBeLessThanOrEqual(c.tol ?? 0.6)
+              break
+            }
+            case 'flowTopDeltaPt': {
+              // A gapless model block includes clearance from the previous
+              // section's floats. Measure the two visible flow origins instead.
+              const got = await editorPage.evaluate(
+                ([from, to]) => {
+                  const top = (sel: string) => {
+                    const el = document.querySelector(sel)!
+                    const zoom = parseFloat(getComputedStyle(el.closest('.doc-zoom')!).zoom) || 1
+                    return (
+                      el.getBoundingClientRect().top / zoom -
+                      (parseFloat(getComputedStyle(el).top) || 0)
+                    )
+                  }
+                  return (top(to) - top(from)) * 0.75
+                },
+                [BLOCK_SEL(c.from!), BLOCK_SEL(c.to!)],
+              )
+              expect
+                .soft(Math.abs(got - (c.expect as number)), label)
+                .toBeLessThanOrEqual(c.tol ?? 0.2)
               break
             }
             case 'blockTopDeltaPt': {

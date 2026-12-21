@@ -48,8 +48,7 @@
       "block": 13,
       "expect": 24.93,
       "tol": 0.4,
-      "status": "failing",
-      "note": "20 pt rule: Word adds 2.36 above and the descent below (gen 22.95: rule + descent only)"
+      "note": "20 pt rule: Word adds 2.36 above and the descent below"
     },
     {
       "kind": "blockHeightPt",

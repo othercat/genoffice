@@ -476,7 +476,12 @@ export function computeSectionedSlicesF2(
 
   type ColEntry = { y: number; repeatHeader?: { top: number; height: number } }
   type Region = { top: number; height: number; section: number; cols: number; entries: ColEntry[] }
-  const pages: Array<{ section: number; regions: Region[]; continued?: true }> = []
+  const pages: Array<{
+    section: number
+    regions: Region[]
+    continued?: true
+    shiftedLead?: PageSlice['shiftedLead']
+  }> = []
   // flow Y where a section began below the top of a page it does not own: its
   // later pages are not its "first page" (Word ties titlePg to the page a
   // section starts on, and that page keeps the host section's header/footer)
@@ -623,6 +628,7 @@ export function computeSectionedSlicesF2(
     pushColumn(y, headerH, headerTop)
   }
   const startPage = (y: number, section: number, headerH = 0, headerTop = 0) => {
+    let shiftedLead: PageSlice['shiftedLead']
     const lead = blocks[curBi]
     if (
       pendingBandBottom <= 0 &&
@@ -646,6 +652,7 @@ export function computeSectionedSlicesF2(
         const natural = b.top - (b.carryAppliedPx ?? 0)
         if (pendingBandBottom > natural + 0.5) {
           const carryPx = Math.ceil((pendingBandBottom - natural) * 10) / 10 + 0.1
+          shiftedLead = { blockTop: b.top }
           out?.floatCarries?.push({ blockTop: natural, carryPx })
         }
       }
@@ -677,7 +684,7 @@ export function computeSectionedSlicesF2(
         : pageNoAfter(curPageNo, lastPage?.section ?? -1, section)
     contentH = Math.max(pageCapacityPx(g, firstOfSection, curPageNo), 1)
     curFirstOfSection = firstOfSection
-    pages.push({ section, regions: [], ...(continued ? { continued: true } : {}) })
+    pages.push({ section, regions: [], shiftedLead, ...(continued ? { continued: true } : {}) })
     openRegion(y, section, headerH, headerTop)
     pageNoteSepPx = curBlockNotes || opened?.withNotes ? noteSeparatorPx('footnote') : 0
     pageFloatBottom = 0
@@ -1002,6 +1009,14 @@ export function computeSectionedSlicesF2(
   }
 
   if (resume?.continued) midPageStart.set(resume.section, -Infinity)
+  const forceParagraphPage = (
+    y: number,
+    section: number,
+    shiftedLead?: PageSlice['shiftedLead'],
+  ) => {
+    startPage(breakY(y), section)
+    if (shiftedLead) pages[pages.length - 1].shiftedLead ??= shiftedLead
+  }
   startPage(resume?.y ?? 0, initSection)
 
   // precompute keepNext chains (runs of consecutive keepNext blocks; the last block closes the chain)
@@ -1786,7 +1801,7 @@ export function computeSectionedSlicesF2(
           advance,
           curSection,
           colCount > 1,
-          (y, section) => startPage(breakY(y), section),
+          forceParagraphPage,
           noCutColH(block),
         )
         queueBreakAfter(block)
@@ -1856,7 +1871,7 @@ export function computeSectionedSlicesF2(
       advance,
       curSection,
       colCount > 1,
-      (y, section) => startPage(breakY(y), section),
+      forceParagraphPage,
       noCutColH(block),
     )
     queueBreakAfter(block)
@@ -1894,6 +1909,7 @@ export function computeSectionedSlicesF2(
     )
     return {
       start: first.y,
+      ...(p.shiftedLead ? { shiftedLead: p.shiftedLead } : {}),
       end: endOf.get(entries[entries.length - 1])!,
       section: p.section,
       ...(p.continued ? { continuedSection: true } : {}),
@@ -2622,7 +2638,7 @@ function _placeParaBlock(
   newPage: (y: number, section: number) => void,
   curSection: number,
   multiCol = false,
-  forcePage?: (y: number, section: number) => void,
+  forcePage?: (y: number, section: number, shiftedLead?: PageSlice['shiftedLead']) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
    *  be avoided (equal-width multi-column seams the painter cannot realize a cut
    *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
@@ -2858,7 +2874,7 @@ function _placeBrokenPara(
   newPage: (y: number, section: number) => void,
   curSection: number,
   multiCol: boolean,
-  forcePage: (y: number, section: number) => void,
+  forcePage: (y: number, section: number, shiftedLead?: PageSlice['shiftedLead']) => void,
   noCutColH?: () => number,
 ): boolean {
   const footnoteExtra = block.footnoteExtraPx ?? 0
@@ -2914,7 +2930,11 @@ function _placeBrokenPara(
           )
         : 0
     if (!first && !pageEmpty()) {
-      forcePage(seg.top - lead, curSection)
+      forcePage(
+        seg.top - lead,
+        curSection,
+        lead > 0 ? { blockTop: block.top, lineOffset: segStart, space: lead } : undefined,
+      )
       if (lead > 0) place(lead)
     }
     // a leading break's own line never pushes the paragraph: Word ends the

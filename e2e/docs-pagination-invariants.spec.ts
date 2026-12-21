@@ -11,10 +11,6 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
  * the DOM scrape (I9), the three slicings of one document (canvas, preview,
  * exported PDF) must agree on the page count, and a forced re-measure of the
  * untouched document must reproduce the same pages and block geometry.
- *
- * A document known to break an invariant is listed in KNOWN_FAILURES with the
- * hazard it tracks (X1..X10 in the pagination loop review) and runs as
- * `test.fixme`, so the entry is retired by the fix instead of hiding it.
  */
 
 const CORPUS = resolve(__dirname, '../apps/docs/tests/pagination-corpus/docx')
@@ -53,17 +49,6 @@ const DOCS: Array<{ name: string; file: string }> = [
   { name: 'ruled-header', file: join(TRUTHS, 'render-hf-side-wrap-flow/probe.docx') },
   { name: 'header-anchors', file: join(TRUTHS, 'render-hf-anchor-reserve/probe.docx') },
 ]
-
-/** doc name -> hazard id and note */
-const KNOWN_FAILURES: Record<string, string> = {
-  // the page-2 cut is a one-line tie: pass 1 splits the row at 1728.0, the fonts-loadingdone re-measure
-  // moves it whole to page 3 (1694.2) and the document grows 2.0 px (2538.1 -> 2540.1). Snapping the
-  // row-fit comparison to the LayoutUnit grid did not change it (CI run 42779841935), so this is not
-  // float drift: the re-measure reads the split-state DOM (row splitExtra / translated cell children)
-  // and decides the row differently. Needs an Electron session to pin.
-  'geo-table-pct-nonuniform':
-    'row-split decision differs between first pass and split-state re-measure',
-}
 
 interface DebugSlice {
   start: number
@@ -205,9 +190,7 @@ async function pdfPageCount(path: string): Promise<number> {
 
 test.describe('pagination invariants (rendered)', () => {
   for (const d of DOCS) {
-    const known = KNOWN_FAILURES[d.name]
-    const run = known ? test.fixme : test
-    run(`${d.name}${known ? ` (known: ${known})` : ''}`, async () => {
+    test(d.name, async () => {
       test.setTimeout(240_000)
       const outDir = mkdtempSync(join(tmpdir(), 'genoffice-pagination-invariants-'))
       const launched = await launchShell({

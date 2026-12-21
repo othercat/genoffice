@@ -33,16 +33,16 @@
       "block": 3,
       "expect": { "x": 325.96 },
       "tol": 0.3,
-      "note": "character posOffset 72 pt after a 27-character label = run x + 72 (gen: column)",
-      "status": "failing"
+      "note": "character posOffset 72 pt after a 27-character label = run x + 72",
+      "render": true
     },
     {
       "kind": "anchorPt",
       "block": 4,
       "expect": { "x": 292.75 },
       "tol": 0.3,
-      "note": "character posOffset 72 pt, no indent = run x + 72 (gen: column)",
-      "status": "failing"
+      "note": "character posOffset 72 pt, no indent = run x + 72",
+      "render": true
     },
     {
       "kind": "anchorPt",

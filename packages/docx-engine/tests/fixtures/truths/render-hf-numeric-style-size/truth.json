@@ -11,20 +11,18 @@
       "expect": 2
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 53.38,
       "tol": 0.6,
-      "note": "style-sourced 10pt Malgun strip; gen 57.61pt on both pages: the size rule holds (delta 0) but the 10pt Malgun strip is 4.2pt taller than Word's 17.37",
-      "status": "failing"
+      "note": "style-sourced 10pt Malgun strip"
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 2,
       "expect": 53.38,
       "tol": 0.6,
-      "note": "control: the same size and face declared on the run; gen 57.61pt (see page 1)",
-      "status": "failing"
+      "note": "control: the same size and face declared on the run"
     },
     {
       "kind": "pageTextTopDeltaPt",

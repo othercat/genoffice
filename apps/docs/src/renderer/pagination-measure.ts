@@ -81,6 +81,21 @@ export function lineLeadPx(el: HTMLElement): number {
     : null
   if (inner) el = inner
   const mult = autoLineMultOf(el)
+  // A snapped blank line can spill its lower half-leading over the page edge.
+  if (
+    el.classList.contains('doc-p-empty') &&
+    el.style.lineHeight.startsWith('max(') &&
+    el.style.lineHeight.includes('--doc-line-grid') &&
+    !el.querySelector('img, .doc-inline-rule')
+  ) {
+    const cs = getComputedStyle(el)
+    const pitch = parseFloat(cs.lineHeight)
+    const natural =
+      parseFloat(cs.fontSize) * (parseFloat(cs.getPropertyValue('--doc-line-factor')) || 1.2)
+    const grid = cs.getPropertyValue('--doc-grid-pitch').trim()
+    const gridPx = parseFloat(grid) * (grid.endsWith('pt') ? 96 / 72 : 1)
+    if (Math.abs(gridPx - pitch) < 0.1 && pitch > natural) return (pitch - natural) / 2
+  }
   if (mult <= 1) return 0
   const cs = getComputedStyle(el)
   // typed line grids centre the multiple's extra in the snapped cell (unprobed at

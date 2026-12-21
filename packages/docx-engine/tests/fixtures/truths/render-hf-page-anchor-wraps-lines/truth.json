@@ -18,11 +18,10 @@
       "note": "guards the strip page position; gen draws strip text 1.1pt low (strip chrome)"
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 152.93,
-      "note": "72 + line + 36pt shape + two lines; gen 114.57: a wrapTopAndBottom page-anchored shape does not push the strip lines below it (HfObstacle handles side wraps only)",
-      "status": "failing"
+      "note": "72 + line + 36pt shape + two lines"
     }
   ],
   "docx": "probe.docx"

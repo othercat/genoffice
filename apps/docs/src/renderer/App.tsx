@@ -5569,19 +5569,21 @@ export function App() {
   // single-section header/footer push-down: body top = max(marginTop, headerDist + header height)
   const singleHfPx = useMemo((): SectionHfHeights => {
     if (!section) return { headerPx: 0, footerPx: 0 }
-    const contentW = twipsToPx(section.pageWidth - section.marginLeft - section.marginRight)
+    // The shared paper starts in section zero, even when the final sectPr is landscape.
+    const first = sections[0]?.settings ?? section
+    const contentW = twipsToPx(first.pageWidth - first.marginLeft - first.marginRight)
     // live titlePg: the first page draws the live first-page variant (pageHfOf),
     // so its reserved heights track the live state, not the parsed parts
     return hfVariantHeightsPx(
       (kind, variant) => hfLayoutResolved(kind, hfResolveAt(0, kind, variant), hfPhantom),
       () => contentW,
-      hfStripGeom(section, legacyBands),
+      hfStripGeom(first, legacyBands),
       titlePg,
       evenOddHf,
     )
     // hfMeasureEpoch: re-measure once the doc-scoped styles have committed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, hfResolveAt, hfPhantom, titlePg, evenOddHf, legacyBands, hfMeasureEpoch])
+  }, [section, sections, hfResolveAt, hfPhantom, titlePg, evenOddHf, legacyBands, hfMeasureEpoch])
   const effTopSingle = section ? effectiveTopPx(section, singleHfPx.headerPx) : 0
   const effBottomSingle = section ? effectiveBottomPx(section, singleHfPx.footerPx) : 0
   const canvasSection = sections[0]?.settings ?? section
@@ -6795,12 +6797,14 @@ export function App() {
               .map((v) => v.toFixed(1))
               .join(',')
           }
+          let boundaries = 0
           slices.slice(1).forEach((slice, k) => {
             // a same-start predecessor that is zero-height is a deliberate blank page
             // (leading/double w:br, even/odd parity): it needs its own gap band so the
             // blank sheet paints (pad below covers its full paper height); other
             // same-start duplicates draw only one band
             if (slice.start === slices[k].start && slices[k].end > slices[k].start) return
+            boundaries++
             // gap = previous page's (its section's) bottom margin + inter-page band + this page's (its section's) top margin
             const prevSec = secList?.[slices[k].section]?.settings ?? section
             const nextSec = secList?.[slice.section]?.settings ?? section
@@ -7274,6 +7278,7 @@ export function App() {
             // fold the block's offset from the paper edge (page margin + indent) into negative margins so the gap spans exactly the paper width
             const elRect = b.el.getBoundingClientRect()
             const lineGap: PageGapSpec = {
+              leadMtPx: slice.shiftedLead?.space,
               pos,
               page: k + 1,
               boundaryY: slice.start,
@@ -7306,7 +7311,6 @@ export function App() {
             }
           }
           // silently dropped boundaries merge two pages into one giant page — surface them
-          const boundaries = slices.slice(1).filter((s, k) => s.start !== slices[k].start).length
           if (gaps.length + nestedGaps.length + overlayCutAnchors.length !== boundaries) {
             gapBoundaryMismatch++
             console.warn(

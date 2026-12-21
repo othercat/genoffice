@@ -107,8 +107,7 @@
       "expect": 13.8,
       "tol": 0.05,
       "note": "Arabic Transparent missing -> Times New Roman 1.15 (13.80); the 2026-08-13 naskh value 1.1429 gives 13.71",
-      "font": "Arabic Transparent",
-      "status": "failing"
+      "font": "Arabic Transparent"
     },
     {
       "kind": "factor",

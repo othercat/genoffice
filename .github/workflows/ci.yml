@@ -362,3 +362,53 @@ jobs:
             e2e/artifacts
             e2e/test-results
           retention-days: 7
+
+  # Linux cannot exercise macOS launch paths, macOS font selection or Cmd chords.
+  mac-docs:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check macOS launch paths and fonts
+        run: |
+          npm run test -w @genoffice/ai-provider -- tests/codex-app-server.test.ts
+          npm run test -w @genoffice/slides -- tests/system-fonts.test.ts tests/font-metrics-face.test.ts tests/font-kerning.test.ts tests/embedded-fonts.test.ts
+      - name: Build the document test shell
+        run: npm run build -w @genoffice/docs -w @genoffice/pdf -w @genoffice/shell
+      - name: Check Word pagination and Mac shortcuts
+        run: >-
+          npm run test:e2e --
+          docs-truths.spec.ts docs-word-mac-keys.spec.ts docs-word-mac-shortcuts.spec.ts
+          docs-word-keys-commands.spec.ts docs-word-keys-windows-draft.spec.ts
+          docs-fields-links-leftovers-2.spec.ts docs-fields-links-leftovers.spec.ts
+          --grep "executable Word truths|the chords Word for Mac|the Word for Mac chords|a Customize Keyboard assignment|each Word for Mac menu|a chord the user gave|F8 extends|fields lock, unlock|headings promote|Cmd.F9 inserts|Page Up and Page Down|Outline view shows|Show Level hides|a page code typed|Lock, Unlock and Unlink Fields"
+
+  windows-paths:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Check path identity on Windows
+        run: |
+          npm ci -w @genoffice/project-store --ignore-scripts --no-audit --no-fund
+          npm run test -w @genoffice/project-store -- tests/canonical-path.test.ts

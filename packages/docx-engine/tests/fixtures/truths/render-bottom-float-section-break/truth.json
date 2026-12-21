@@ -39,13 +39,12 @@
       "expect": 2
     },
     {
-      "kind": "blockTopDeltaPt",
+      "kind": "flowTopDeltaPt",
       "from": 6,
       "to": 7,
       "expect": 13.44,
       "tol": 0.3,
-      "note": "T2's top rule 85.44 is one empty Calibri 11 line below the body top 72.0: nothing of the cover float lies between them (gen deviates by 4.47pt: the centred table's top after an empty paragraph, unrelated to the float)",
-      "status": "failing"
+      "note": "T2's top rule 85.44 is one empty Calibri 11 line below the body top 72.0: nothing of the cover float lies between them"
     }
   ],
   "docx": "probe.docx"

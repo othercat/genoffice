@@ -39,20 +39,18 @@
     {
       "kind": "autofitCols",
       "block": 1,
-      "status": "failing",
       "availTwips": 9360,
       "expect": [1401, 3740, 2808, 1401],
       "tol": 10,
-      "note": "invented non-uniform grid summing to the column with disagreeing tcW pct: Word draws the tcW shares; gen keeps the grid as a Word-saved layout (same trade-off as the dxa rule, see the truth section)"
+      "note": "invented non-uniform grid summing to the column with disagreeing tcW pct: Word draws the tcW shares"
     },
     {
       "kind": "autofitCols",
       "block": 9,
-      "status": "failing",
       "availTwips": 9360,
       "expect": [840, 2246, 1680, 845],
       "tol": 10,
-      "note": "pct 3000 variant of the same trade-off"
+      "note": "pct 3000 also honors the declared cell shares"
     }
   ],
   "class": "pure",

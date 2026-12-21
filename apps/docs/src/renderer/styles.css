@@ -4165,6 +4165,10 @@ th[data-rev-fmt] {
 }
 
 /* picture line with only whitespace text: the pictures alone size the line */
+.page-hf-pic-line {
+  padding-bottom: max(0px, calc((var(--doc-line-mult, 1) - 1) * var(--doc-line-factor, 1.2) * 1em));
+}
+
 .page-hf-pic-line .page-hf-run-img {
   vertical-align: bottom;
 }
@@ -4258,7 +4262,7 @@ th[data-rev-fmt] {
 /* one block line per cell paragraph */
 .page-hf-cell-para {
   white-space: pre-wrap;
-  min-height: 1.3em;
+  min-height: 1lh;
 }
 
 .page-hf-cell-para.page-hf-tabbed {
@@ -8287,6 +8291,8 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
    min-height) while the picture itself positions at its anchor offset */
 .doc-protected.doc-img-float.img-wrap-band {
   height: auto;
+  line-height: inherit;
+  font-size: inherit;
 }
 
 .doc-img-float > .doc-img-wrap {
@@ -8976,7 +8982,8 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   height: var(--doc-rule-h, 1px);
   /* padding, not margins: a leading/trailing rule's margin would collapse into
      the paragraph's own and lose part of the line */
-  padding-top: calc(1lh - 0.22em - var(--doc-rule-h, 1px));
+  /* A tall rule still reserves the font leading above the stroke. */
+  padding-top: max(calc(1lh - 0.22em - var(--doc-rule-h, 1px)), calc(1lh - 1em));
   padding-bottom: 0.22em;
   background: var(--doc-rule-color, var(--docs-paper-ink-dim));
   background-clip: content-box;
@@ -10181,6 +10188,16 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 .doc-table.doc-table-float-right {
   float: right;
   margin: 2px 0 6px 12px;
+}
+
+/* Inside/outside are relative to the binding edge of the landing page. */
+.doc-table[data-even-binding='1'][data-binding-side='inside']:not(.doc-table-float-flow) {
+  float: right;
+  margin-inline: 12px 0;
+}
+.doc-table[data-even-binding='1'][data-binding-side='outside']:not(.doc-table-float-flow) {
+  float: left;
+  margin-inline: 0 12px;
 }
 
 /* floating table with an over-page row: the engine flows it so the row page-breaks */
@@ -14934,6 +14951,22 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
 :is(.doc-inline-math, .doc-formula-math) math[displaystyle='true'] mfrac > :first-child,
 .doc-formula-math mfrac > :first-child {
   padding-bottom: 0.117em;
+}
+
+/* Display MathML uses the STIX ink box. Move the limits away from the
+   operator within the same total padding (Word baselines at -1.48/+1.25em).
+   Reserve the Cambria numerator shift above the fraction before lifting it. */
+.doc-inline-math-display math[displaystyle='true'] munderover > :last-child {
+  padding-block: 0.01em 0.62em;
+}
+
+.doc-inline-math-display math[displaystyle='true'] munderover > :nth-child(2) {
+  padding-block: 0.36em 0.15em;
+}
+
+.doc-inline-math-display math[displaystyle='true'] > mrow > mfrac > :first-child {
+  padding-top: 0.117em;
+  transform: translateY(-0.117em);
 }
 
 /* an oMathPara line under an auto multiple adds the (m - 1) x single-line

@@ -68,7 +68,7 @@ export interface RunPictureGeometry {
   wrap?: ImageWrap | null
   offsetXEmu?: number | null
   offsetYEmu?: number | null
-  relH?: 'page' | 'margin' | null
+  relH?: 'page' | 'margin' | 'character' | null
   relV?: 'page' | 'margin' | 'line' | null
   lineCenterV?: boolean | null
   /** degrees clockwise and mirror flips of the picture's own a:xfrm; undefined keeps the file's */

@@ -11,46 +11,39 @@
       "expect": 3
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 76.37,
       "tol": 0.6,
-      "note": "36 header distance + two Calibri 11 lines + the body line's leading; gen lays the portrait header title on one line (body top 65.74pt) where Word wraps to two",
-      "status": "failing"
+      "note": "36 header distance + two Calibri 11 lines + the body line's leading"
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 2,
       "expect": 76.37,
       "tol": 0.6,
-      "note": "inherited header keeps the portrait width: still two lines; gen 78.27pt: the inherited part wraps to two lines here although the same part is one line on the portrait page, and header tables carry ~2.8pt of extra strip height",
-      "status": "failing"
+      "note": "inherited header keeps the portrait width: still two lines"
     },
     {
       "kind": "pageTextTopDeltaPt",
       "page": 2,
       "control": 1,
       "expect": 0,
-      "tol": 0.6,
-      "status": "failing",
-      "note": "gen 12.53pt (see above)"
+      "tol": 0.6
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 3,
       "expect": 62.93,
       "tol": 0.6,
-      "note": "own header spans the landscape column: one line; gen 65.75pt: one line like Word, but 2.8pt lower (table strip height)",
-      "status": "failing"
+      "note": "own header spans the landscape column: one line"
     },
     {
       "kind": "pageTextTopDeltaPt",
       "page": 3,
       "control": 1,
       "expect": -13.44,
-      "tol": 0.6,
-      "status": "failing",
-      "note": "gen 0: page 1 is already one line in gen"
+      "tol": 0.6
     }
   ],
   "docx": "probe.docx"

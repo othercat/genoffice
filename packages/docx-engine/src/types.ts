@@ -511,8 +511,8 @@ export interface Run {
     offsetYEmu?: number
     /** wp:positionV relativeFrom page/margin with a posOffset: offsetYEmu is a page position, not a paragraph offset */
     relV?: 'page' | 'margin' | 'line'
-    /** wp:positionH relativeFrom page/margin with a posOffset: offsetXEmu measures from that edge */
-    relH?: 'page' | 'margin'
+    /** wp:positionH relativeFrom page/margin/character with a posOffset: offsetXEmu measures from that edge */
+    relH?: 'page' | 'margin' | 'character'
     /** wp:align keywords (display-only; the band is relH / relV, column / paragraph when absent) */
     posH?: 'left' | 'center' | 'right'
     posV?: 'top' | 'center' | 'bottom'
@@ -2043,7 +2043,7 @@ export interface TableModel {
   /** colWidthsTwips are the unequal w:tblGrid Word saved for an autofit (tblW auto or dxa) table: Word's own
    * layout, already sized to its words, so display widens a column only past a true overflow */
   layoutGrid?: boolean
-  /** autofit pct table with no w:tcW on any cell: Word ignores the grid and sizes the columns
+  /** autofit pct table or uniform dxa placeholder with no w:tcW on any cell: Word ignores the grid and sizes the columns
    * from their content (min/max-content distribution), so display must do the same */
   contentAutofit?: boolean
   /** editable Word AutoFit mode (w:tblLayout + w:tblW) */
@@ -2409,8 +2409,8 @@ export interface Block {
   imageOffsetYEmu?: number
   /** wp:positionV relativeFrom page/margin with a posOffset: imageOffsetYEmu is a page position */
   imageRelV?: 'page' | 'margin' | 'line'
-  /** wp:positionH relativeFrom page/margin with a posOffset: imageOffsetXEmu measures from that edge */
-  imageRelH?: 'page' | 'margin'
+  /** wp:positionH relativeFrom page/margin/character with a posOffset: imageOffsetXEmu measures from that edge */
+  imageRelH?: 'page' | 'margin' | 'character'
   /** wp:anchor locked="1": moving the picture must not change its anchor paragraph */
   imageAnchorLocked?: boolean
   /** margin-relative wp:align of a floating image (Word position-gallery presets) */

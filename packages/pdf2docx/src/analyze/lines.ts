@@ -6,7 +6,7 @@
 import type { Rect } from '../geometry'
 import { median, rectArea, rectUnion, verticalOverlapRatio } from '../geometry'
 import type { PdfChar } from '../ir'
-import { isCombiningMark } from '../script'
+import { isCombiningMark, isRtlScript } from '../script'
 
 export interface RawLine {
   /** visible chars in order (whitespace kept for the word layer) */
@@ -98,8 +98,18 @@ function sameLine(open: OpenLine, c: PdfChar): boolean {
   const overlaps =
     open.box !== null && rectArea(c.box) > 0 && verticalOverlapRatio(c.box, open.box) >= 0.5
   if (!onBaseline(open, c) && !overlaps) return false
-  // a hard x regression on the same baseline is a new visual line (or column)
-  return c.originX >= anchor.originX - X_REGRESSION_EMS * Math.max(c.fontSize, anchor.fontSize, 1)
+  const limit = X_REGRESSION_EMS * Math.max(c.fontSize, anchor.fontSize, 1)
+  if (c.originX >= anchor.originX - limit) return true
+  // PDFium can emit the RTL words in reading order but the digits between
+  // them left to right. At either boundary the pen jumps over the digit run.
+  // Compare against the line's left edge so a separate column still splits.
+  return (
+    open.box !== null &&
+    onBaseline(open, c) &&
+    ((isRtlScript(anchor.script) && /^\p{Nd}$/u.test(c.text)) ||
+      (isRtlScript(c.script) && /^\p{Nd}$/u.test(anchor.text))) &&
+    c.looseBox.x1 >= open.box.x0 - limit
+  )
 }
 
 /** Group clustered chars into visual lines. Whitespace stays inside its line. */

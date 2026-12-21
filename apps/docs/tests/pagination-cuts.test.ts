@@ -38,6 +38,22 @@ const geom = (contentHeight: number, extra: Partial<SectionGeom> = {}): SectionG
 })
 
 describe('buildPageCuts', () => {
+  it('keeps shifted page anchors even when the physical cut falls in another block', () => {
+    const blocks = [para(0, 100), para(100, 50), para(150, 50)]
+    const cuts = buildPageCuts(
+      blocks,
+      [
+        slice(0, 96),
+        { ...slice(96, 172), shiftedLead: { blockTop: 100, lineOffset: 22, space: 26 } },
+        { ...slice(172, 200), shiftedLead: { blockTop: 150 } },
+      ],
+      [geom(100)],
+      [],
+    )
+    expect(cuts[1].lead).toEqual({ block: 1, kind: 'line', lineOffset: 22 })
+    expect(cuts[2].lead).toEqual({ block: 2, kind: 'block' })
+  })
+
   it('classifies the lead of every page', () => {
     const blocks = [
       para(0, 300),

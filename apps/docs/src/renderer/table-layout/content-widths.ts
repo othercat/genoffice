@@ -238,6 +238,7 @@ export function maxContentColTwips(
   colCount: number,
   measure: TextMeasure,
   defaults?: RunDefaults,
+  snapToPixels = true,
 ): number[] {
   const slack = measure.measured ? 1 : MIN_CONTENT_SLACK
   const maxes = new Array<number>(colCount).fill(0)
@@ -252,7 +253,10 @@ export function maxContentColTwips(
     }
     const linePx = cellMeasurePx(cell, 'line', measure, defaults)
     if (linePx <= 0) continue
-    const twips = measure.measured ? pxGridTwips(linePx, pad) : Math.ceil(linePx * slack * 15) + pad
+    const twips =
+      measure.measured && snapToPixels
+        ? pxGridTwips(linePx, pad)
+        : Math.ceil(linePx * slack * 15) + pad
     maxes[start] = Math.max(maxes[start], twips)
   }
   return maxes

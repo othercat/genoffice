@@ -335,6 +335,9 @@ export interface PageRegion {
 
 /** Content range [start, end) shown on one page; height ≤ the owning section's page content height */
 export interface PageSlice {
+  /** A carried float or retained paragraph spacing can move the physical
+   * start away from the DOM anchor. Preserve that anchor through slicing. */
+  shiftedLead?: { blockTop: number; lineOffset?: number; space?: number }
   start: number
   end: number
   /** owning section index of this page */

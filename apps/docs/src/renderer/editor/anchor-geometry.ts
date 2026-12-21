@@ -500,6 +500,8 @@ export function tableFloatCss(input: TableFloatInput, ctx: AnchorCtx): TableFloa
   // horzAnchor="page" measures from the paper edge: subtract the left margin
   const fromPageEdge = geom.xOrigin === 'page'
   const xSpec = input.anchor.xSpec ?? null
+  if (geom.xOrigin === 'margin' && (xSpec === 'inside' || xSpec === 'outside'))
+    data['data-binding-side'] = xSpec
   const x = input.xPx
   const xExpr = fromPageEdge ? `calc(${fx(x)}px - var(--doc-margin-left,0px))` : `${fx(x)}px`
   if (side === 'left') {

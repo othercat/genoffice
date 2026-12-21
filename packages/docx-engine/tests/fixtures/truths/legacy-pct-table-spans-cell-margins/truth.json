@@ -111,9 +111,8 @@
       "kind": "autofitCols",
       "block": 16,
       "legacy": true,
-      "status": "failing",
       "expect": [3091, 3000, 2938],
-      "note": "L6 dxa 9026 without tcW: Word content-autofits (bold header widths), gen keeps the equal grid",
+      "note": "L6 dxa 9026 without tcW: Word content-autofits (bold header widths)",
       "advancesEm": {
         "m": 0.799,
         "a": 0.479,

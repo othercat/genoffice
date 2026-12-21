@@ -11,29 +11,25 @@
       "expect": 2
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 2,
       "expect": 55.54,
       "tol": 0.6,
-      "note": "control: no w:rtl, 16pt Calibri line; gen 57.96pt: the 16pt Calibri strip is 2.4pt taller than Word's 19.5",
-      "status": "failing"
+      "note": "control: no w:rtl, 16pt Calibri line"
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 49.54,
       "tol": 0.6,
-      "note": "w:rtl neutral run sized by szCs: an 11pt strip; gen 53.08pt: gen keeps the strip default size for the neutral rtl run (the corpus rule); Word probes size it by szCs",
-      "status": "failing"
+      "note": "w:rtl neutral run sized by szCs: an 11pt strip"
     },
     {
       "kind": "pageTextTopDeltaPt",
       "page": 1,
       "control": 2,
-      "expect": -6.0,
-      "tol": 0.6,
-      "status": "failing",
-      "note": "gen -4.88pt vs Word -6.0"
+      "expect": -6,
+      "tol": 0.6
     }
   ],
   "docx": "probe.docx"

@@ -94,8 +94,7 @@
       "segWidthPt": 18.4,
       "restBlank": false,
       "expect": true,
-      "status": "failing",
-      "note": "probe 2026-10-28: with 'end' behind the tab Word still wraps (the word lands on the first stop of the next line, x 36); gen pins it flush right"
+      "note": "probe 2026-10-28: with 'end' behind the tab Word still wraps (the word lands on the first stop of the next line, x 36)"
     }
   ],
   "docx": "probe.docx"

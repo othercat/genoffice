@@ -311,6 +311,8 @@ export interface TabTargetInput {
   segBreakable?: boolean
   /** nothing but whitespace follows this tab up to the line end */
   restBlank?: boolean
+  /** A stop cannot wrap again at the start of the continuation line. */
+  atLineStart?: boolean
 }
 
 export interface TabTarget {
@@ -393,7 +395,14 @@ export function resolveTabTarget(input: TabTargetInput): TabTarget {
   const overflow = target + segWidth - (paraW - 1)
   // a custom stop set on the edge itself is reached on the line; a default one there wraps
   const onEdge = !!next && target <= paraW + 0.5
-  if (val === 'left' && target > paraW - 1 && input.restBlank && !onEdge)
+  const pastGrid = !next && gridPx > 0 && target > paraW + 0.5 && x < paraW
+  if (
+    val === 'left' &&
+    target > paraW - 1 &&
+    !input.atLineStart &&
+    (input.restBlank || pastGrid) &&
+    !onEdge
+  )
     return {
       target,
       start: target,
@@ -1130,14 +1139,15 @@ class TabLayoutView {
         hangingX: inHang ? contentEdge : undefined,
         segBreakable: segBreakable[i],
         // a tab already at its line start has nowhere to wrap to
-        restBlank: restBlank[i] && x > contentEdge + STOP_SLACK,
+        restBlank: restBlank[i],
+        atLineStart: x <= contentEdge + STOP_SLACK,
       }
       let resolved = resolveTabTarget(tabInput)
       const wrap = resolved.wrap
       // the wrapped tab resolves again from the start of its new line, and
       // its CSS size is relative to that line too
       if (wrap) {
-        resolved = resolveTabTarget({ ...tabInput, x: contentEdge, restBlank: false })
+        resolved = resolveTabTarget({ ...tabInput, x: contentEdge, atLineStart: true })
         x = contentEdge
       }
       const { target, start, leader, collapsed, boxed, glue } = resolved

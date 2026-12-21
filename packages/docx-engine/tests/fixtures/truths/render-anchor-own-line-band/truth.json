@@ -16,17 +16,15 @@
       "to": 2,
       "expect": 42.96,
       "tol": 0.3,
-      "note": "1.5pt rule at offset 0: 1.5 + 20.71 + 20.71 (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "1.5pt rule at offset 0: 1.5 + 20.71 + 20.71"
     },
     {
       "kind": "textTopDeltaPt",
       "from": 3,
       "to": 5,
-      "expect": 48.0,
+      "expect": 48,
       "tol": 0.3,
-      "note": "5pt rule (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "5pt rule"
     },
     {
       "kind": "textTopDeltaPt",
@@ -34,8 +32,7 @@
       "to": 8,
       "expect": 50.88,
       "tol": 0.3,
-      "note": "8.18pt: compat 15 tests the text box (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "8.18pt: compat 15 tests the text box"
     },
     {
       "kind": "textTopDeltaPt",
@@ -43,8 +40,7 @@
       "to": 11,
       "expect": 54.72,
       "tol": 0.3,
-      "note": "12pt (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "12pt"
     },
     {
       "kind": "textTopDeltaPt",
@@ -60,8 +56,7 @@
       "to": 17,
       "expect": 42.24,
       "tol": 0.3,
-      "note": "20pt: band bottom (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "20pt: band bottom"
     },
     {
       "kind": "textTopDeltaPt",
@@ -69,8 +64,7 @@
       "to": 20,
       "expect": 47.04,
       "tol": 0.3,
-      "note": "25pt: band bottom 26.33 (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "25pt: band bottom 26.33"
     },
     {
       "kind": "textTopDeltaPt",
@@ -78,8 +72,7 @@
       "to": 24,
       "expect": 51.12,
       "tol": 0.3,
-      "note": "8.18pt + anchor text: text line moves below the box (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "8.18pt + anchor text: text line moves below the box"
     },
     {
       "kind": "textTopDeltaPt",
@@ -87,8 +80,7 @@
       "to": 27,
       "expect": 101.28,
       "tol": 0.3,
-      "note": "60pt box at 0: 60 + 20.71 (gen 104.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "60pt box at 0: 60 + 20.71"
     },
     {
       "kind": "textTopDeltaPt",
@@ -96,17 +88,15 @@
       "to": 30,
       "expect": 111.36,
       "tol": 0.3,
-      "note": "60pt box at offset 10 (gen 114.14: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "60pt box at offset 10"
     },
     {
       "kind": "textTopDeltaPt",
       "from": 31,
       "to": 33,
-      "expect": 36.0,
+      "expect": 36,
       "tol": 0.3,
-      "note": "single-spaced anchor paragraph: 1.5 + 13.8 (gen 34.49: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "single-spaced anchor paragraph: 1.5 + 13.8"
     },
     {
       "kind": "textTopDeltaPt",
@@ -122,8 +112,7 @@
       "to": 39,
       "expect": 52.32,
       "tol": 0.3,
-      "note": "30pt (gen 41.39: the own line ignores the band; the 60pt boxes push 3pt too far)",
-      "status": "failing"
+      "note": "30pt"
     },
     {
       "kind": "textTopDeltaPt",

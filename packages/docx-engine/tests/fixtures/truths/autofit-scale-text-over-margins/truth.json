@@ -220,9 +220,8 @@
     {
       "kind": "autofitCols",
       "block": 22,
-      "status": "failing",
       "expect": [7248, 3730, 1973],
-      "note": "S8 explicit tblW dxa 9026: Word draws the bare min-contents (12951 wide, off the page), gen scales to the column",
+      "note": "S8 explicit tblW dxa 9026: Word draws the bare min-contents (12951 wide, off the page)",
       "advancesEm": {
         "m": 0.799,
         "a": 0.479,

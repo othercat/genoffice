@@ -1,10 +1,9 @@
 /**
  * Fixture PDFs generated on the fly:
  * - Latin/image/scanned fixtures via pdf-lib (deterministic, always available)
- * - CJK fixtures via PDFium itself (pdf-lib's built-in fonts have no CJK; we
- *   embed a system CJK-capable font instead — tests skip when none exists)
+ * - Multilingual text fixtures use a small synthetic font embedded by PDFium.
  */
-import { readFileSync } from 'node:fs'
+import { Font, Glyph, Path } from 'opentype.js'
 import type { PdfiumModule } from '../../src'
 import { encodeRgbaPng } from '../../src/extract'
 
@@ -368,31 +367,43 @@ export async function buildScannedPdf(): Promise<Uint8Array> {
 
 // ── PDFium-generated CJK fixtures ──
 
-const FPDF_FONT_TRUETYPE = 2
+const FPDF_FONT_TYPE1 = 1
 
-/** single-face sfnt fonts with CJK coverage (no .ttc — FPDFText_LoadFont takes raw sfnt) */
-const CJK_FONT_PATHS = [
-  '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
-  'C:\\Windows\\Fonts\\arialuni.ttf',
-  '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
-]
-
-let cjkFontCache: Buffer | null | undefined
-
-export function cjkFontBytes(): Buffer | null {
-  if (cjkFontCache === undefined) {
-    cjkFontCache = null
-    for (const p of CJK_FONT_PATHS) {
-      try {
-        if (p.endsWith('.ttc')) continue
-        cjkFontCache = readFileSync(p)
-        break
-      } catch {
-        /* try next */
-      }
+// These tests exercise Unicode extraction and reading order. Give each distinct
+// scalar a separate glyph ID so PDFium can produce a reversible ToUnicode map.
+// The geometry is synthetic and independent of the host's installed fonts.
+function fixtureFont(lines: FixtureLine[]): Uint8Array {
+  const chars = new Set(lines.flatMap(({ text }) => Array.from(text)))
+  const glyphs = [new Glyph({ name: '.notdef', advanceWidth: 500, path: new Path() })]
+  for (const ch of chars) {
+    const unicode = ch.codePointAt(0)!
+    const width = ch === ' ' ? 300 : unicode >= 0x3000 ? 1000 : 550
+    const path = new Path()
+    if (ch !== ' ') {
+      path.moveTo(45, 0)
+      path.lineTo(45, 720)
+      path.lineTo(width - 45, 720)
+      path.lineTo(width - 45, 0)
+      path.close()
     }
+    glyphs.push(
+      new Glyph({
+        name: 'uni' + unicode.toString(16).padStart(4, '0'),
+        unicode,
+        advanceWidth: width,
+        path,
+      }),
+    )
   }
-  return cjkFontCache
+  const font = new Font({
+    familyName: 'Fixture',
+    styleName: 'Regular',
+    unitsPerEm: 1000,
+    ascender: 800,
+    descender: -200,
+    glyphs,
+  })
+  return new Uint8Array(font.toArrayBuffer())
 }
 
 /** functions only the fixture builder needs (kept out of the package's interface) */
@@ -428,20 +439,17 @@ export interface FixtureLine {
   size?: number
 }
 
-/** Build a one-page PDF with the given text lines using an embedded CJK font. */
-export function buildCjkPdf(
-  pdfium: PdfiumModule,
-  fontBytes: Buffer,
-  lines: FixtureLine[],
-): Uint8Array {
+/** Build a one-page PDF with the given text lines using an embedded test font. */
+export function buildCjkPdf(pdfium: PdfiumModule, lines: FixtureLine[]): Uint8Array {
   const m = pdfium as FixturePdfium
   const doc = m._FPDF_CreateNewDocument()
   if (!doc) throw new Error('FPDF_CreateNewDocument failed')
   try {
     const page = m._FPDFPage_New(doc, 0, 612, 792)
+    const fontBytes = fixtureFont(lines)
     const fontPtr = m._malloc(fontBytes.length)
     m.HEAPU8.set(fontBytes, fontPtr)
-    const font = m._FPDFText_LoadFont(doc, fontPtr, fontBytes.length, FPDF_FONT_TRUETYPE, 1)
+    const font = m._FPDFText_LoadFont(doc, fontPtr, fontBytes.length, FPDF_FONT_TYPE1, 1)
     m._free(fontPtr)
     if (!font) throw new Error('FPDFText_LoadFont failed')
 

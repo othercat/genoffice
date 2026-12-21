@@ -770,7 +770,7 @@ function gapContentKey(gap: PageGapSpec): string {
   // boundaryY in the key: a reused widget must not keep a stale boundary
   // (cols too: a table-structure edit must rebuild the spanning cell)
   const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${gap.turnPull === undefined ? '' : Math.round(gap.turnPull)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)}`
-  return `${mKey}${gap.notesKey ? `-${gap.notesKey}` : ''}${gap.hfKey ? `-${gap.hfKey}` : ''}`
+  return `${mKey},${gap.leadMtPx ?? 0}${gap.notesKey ? `-${gap.notesKey}` : ''}${gap.hfKey ? `-${gap.hfKey}` : ''}`
 }
 
 /** A gap's element: the band plus its footnote area and header/footer strips */
@@ -779,6 +779,12 @@ function buildGapEl(gap: PageGapSpec, as: GapKind): HTMLElement {
   // margins don't apply to table-rows and cuts are zero-height markers;
   // tables inside mixed-column regions are out of scope anyway (v1)
   if (gap.pullUp && as !== 'cut' && as !== 'table') el.style.marginTop = `-${gap.pullUp}px`
+  if (gap.leadMtPx && 'pos' in gap && as === 'inline') {
+    // This gap is inside a shifted text line, but its paper edge must remain
+    // at the unshifted line box, just like a block-level page boundary.
+    el.style.translate = '0 calc(-1 * var(--doc-lead-shift, 0px))'
+    el.style.marginBottom = `${gap.leadMtPx}px`
+  }
   if (gap.turnPull !== undefined && as === 'inline') {
     el.classList.add('page-gap-turn')
     el.style.setProperty('--gap-turn-mt', `${Math.round(-gap.turnPull * 100) / 100 || 0}px`)
@@ -2274,7 +2280,10 @@ export function syncAnchorBands(pm: HTMLElement, factor: number, modernLayout = 
       drops.push([strut, 0])
       return 0
     }
-    const lineTop = (strut.getBoundingClientRect().top - el.getBoundingClientRect().top) / factor
+    // Relative positioning shifts ink only. Test the unshifted flow line against the band.
+    const lineTop =
+      (strut.getBoundingClientRect().top - el.getBoundingClientRect().top) / factor -
+      (parseFloat(getComputedStyle(strut).top) || 0)
     const bands = bandsOf(el)
     const textH = modernLayout && bands.length ? line / autoLineMultOf(strut) : line
     let top = lineTop

@@ -252,7 +252,11 @@ export function pagePaperEdges(cuts: readonly PageCut[], firstMarginTop: number)
 
 /** One-based page for the status bar. A gap widget starts after the body text
  *  and includes the preceding sheet's blank space, footnotes and footer. */
-export function viewportPageAtY(cuts: readonly PageCut[], firstMarginTop: number, y: number): number {
+export function viewportPageAtY(
+  cuts: readonly PageCut[],
+  firstMarginTop: number,
+  y: number,
+): number {
   let page = 1
   for (const edge of pagePaperEdges(cuts, firstMarginTop)) {
     if (y < edge.prevBottom) break
@@ -582,7 +586,14 @@ export function buildPageCuts(
           ? g.evenBodyHeight
           : (g.contentWidth ?? capacityPx)
       : capacityPx
-    const lead = leadOf(blocks, index, s.start, opts.floatSplits)
+    const shifted = s.shiftedLead
+    const anchor = shifted && index.firstAtTop(shifted.blockTop, (b) => !!b.el && !b.floated)
+    const lead: PageLead =
+      shifted && anchor !== undefined && anchor >= 0
+        ? shifted.lineOffset === undefined
+          ? { kind: 'block', block: anchor }
+          : { kind: 'line', block: anchor, lineOffset: shifted.lineOffset }
+        : leadOf(blocks, index, s.start, opts.floatSplits)
     const lb = lead.kind === 'block' ? blocks[lead.block] : undefined
     const leadKeepsPx = lb?.leadMtPx
     const leadDrops =

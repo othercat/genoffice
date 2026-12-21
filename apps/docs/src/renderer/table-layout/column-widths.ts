@@ -115,6 +115,30 @@ export function layoutTableColumns(
       }
     }
   }
+  // Legacy Word also distributes an absolute-width placeholder by content
+  // when there are no cell widths (Word probe 2026-11-09, L6).
+  if (
+    legacy &&
+    !nested &&
+    !model.floatSide &&
+    model.dxaWidth &&
+    model.contentAutofit &&
+    widths?.length
+  ) {
+    const total = widths.reduce((a, b) => a + b, 0)
+    // Use unsnapped proportions. Rounding single-letter headers to
+    // pixels before multiplying by the available width loses their ratios.
+    const maxes = maxContentColTwips(model, widths.length, measure, defaults, false)
+    if (total > 0 && maxes.some((m) => m > 0)) {
+      widths = distributeContentAutofit(
+        total,
+        minContentColTwips(model, widths.length, measure, true, defaults),
+        maxes,
+      )
+      widthsChanged = true
+      phases.push('content-autofit')
+    }
+  }
   // a pct table whose grid is the layout Word saved (it sums to the pct width
   // and agrees with the dxa tcW) is drawn at that grid: Word breaks a word
   // inside a too-narrow column rather than widen it (probe 2026-12-05,
@@ -185,11 +209,16 @@ export function layoutTableColumns(
         // the scale works from the uncapped min-contents: a token wider than
         // the column still weighs its full width (probe: 60 m / a / a)
         const uncapped = grown.map((w, i) => Math.max(w, minsRaw[i]))
-        const scaled = scaleToFit(
-          uncapped,
-          kept,
-          grown.map(() => sideMar),
-        )
+        // An explicit absolute width is a preference. When the minimum
+        // contents alone exceed it, Word keeps them (2026-11-09, S8).
+        const scaled =
+          explicitDxa && model.dxaWidth && minsRaw.reduce((a, b) => a + b, 0) > kept
+            ? minsRaw
+            : scaleToFit(
+                uncapped,
+                kept,
+                grown.map(() => sideMar),
+              )
         if (scaled !== uncapped) {
           phases.push('scale')
           grown = scaled

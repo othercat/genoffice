@@ -220,6 +220,8 @@ test.describe.serial('docs Word interaction smoke', () => {
   let app: ElectronApplication
   let editor: Page
   let savedPath: string
+  let originalWidth: number
+  let originalPadding: string
 
   const tab = (name: string) => editor.locator('.ribbon-tab', { hasText: new RegExp(`^${name}$`) })
   const activeTab = () => editor.locator('.ribbon-tab.active')
@@ -578,6 +580,8 @@ test.describe.serial('docs Word interaction smoke', () => {
     await expect(status).toContainText('of 1')
     const width0 = (await docPage().boundingBox())!.width
     const padLeft0 = await docPage().evaluate((el) => getComputedStyle(el).paddingLeft)
+    originalWidth = width0
+    originalPadding = padLeft0
 
     await caretAt(editor, 'closing paragraph', 'closing paragraph'.length)
     await showTab('Layout')
@@ -603,10 +607,21 @@ test.describe.serial('docs Word interaction smoke', () => {
   })
 
   test('8b undo reverts the page setup changes', async () => {
-    test.fixme(
-      true,
-      'Margins and paper size live outside the editor history: Cmd+Z after Mirrored / A5 undoes the section break and earlier text edits instead (App.tsx onSection / onMirrorMargins setState); Word undoes page setup like any edit',
-    )
+    const width = async () => (await docPage().boundingBox())!.width
+    const mirrored = await docPage().evaluate((el) => getComputedStyle(el).paddingLeft)
+    const a5 = await width()
+    const content = await blocks(editor)
+    await undo()
+    await expect.poll(width, POLL).toBeCloseTo(originalWidth, 1)
+    await expect(docPage()).toHaveCSS('padding-left', mirrored)
+    await undo()
+    await expect(docPage()).toHaveCSS('padding-left', originalPadding)
+    expect(await blocks(editor)).toEqual(content)
+    await redo()
+    await expect(docPage()).toHaveCSS('padding-left', mirrored)
+    await redo()
+    await expect.poll(width, POLL).toBeCloseTo(a5, 1)
+    expect(await blocks(editor)).toEqual(content)
   })
 
   test('9 paste: Keep Text Only drops bold, the context menu Paste keeps it', async () => {

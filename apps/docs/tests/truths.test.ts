@@ -29,6 +29,7 @@ import {
   oversizedMarkerExtraPt,
   symbolBulletLinePt,
   mixedLatinLineFactor,
+  runLatinFactorFaces,
   isCjk,
 } from '../src/renderer/line-metrics'
 import {
@@ -117,8 +118,7 @@ export const TRUTHS_DIR = resolve(__dirname, '../../../packages/docx-engine/test
 
 interface TruthCase {
   kind: string
-  /** a probed Word value the current code does not reproduce: skipped, listed as a bug */
-  status?: 'failing'
+  render?: boolean
   note?: string
   tol?: number
   block?: number
@@ -328,7 +328,15 @@ function linePt(res: Resolved, c: TruthCase): number {
     (dd?.lineSpacing !== undefined ? dd.lineSpacing * 240 : undefined)
   const run = b.runs?.find((r) => r.text.trim() !== '') ?? b.runs?.[0]
   const eaText = !c.font && run && EA_TEXT_RE.test(run.text)
-  const factor = (eaText ? cjkDeclaredLineFactor(font) : null) ?? lineHeightFactor(font)
+  // Use the editor's script slots. The ASCII digits of a complex-script
+  // run lift only their own line, not the digit-free paragraph baseline.
+  const faces =
+    !c.font && !eaText && run?.csFont
+      ? runLatinFactorFaces(run.text, font, run.csFont, run.cs)
+      : [font]
+  const factor =
+    (eaText ? cjkDeclaredLineFactor(font) : null) ??
+    Math.max(...faces.map((face) => lineHeightFactor(face ?? font)))
   const naturalPx = (halfPoints / 2) * PX_PER_PT * factor
   const grid = f.snapToGrid === false ? undefined : res.sectionOfBlock(c.block!).docGrid
   return computeLineHeight(naturalPx, rule, twips, grid) / PX_PER_PT
@@ -946,9 +954,9 @@ describe('executable Word truths (pure formulas over parsed props)', () => {
   for (const t of truths) {
     describe(`${t.id} (${t.section})`, () => {
       for (const [i, c] of t.cases.entries()) {
-        const failing = t.status === 'failing' || c.status === 'failing'
-        const run = failing ? it.skip : it
-        run(`case ${i}: ${c.kind}${c.note ? ` - ${c.note}` : ''}`, async () => {
+        // Character positions and binding edges need a laid-out page.
+        if (c.render) continue
+        it(`case ${i}: ${c.kind}${c.note ? ` - ${c.note}` : ''}`, async () => {
           if (t.installed) await stubInstalledFaces(t.installed)
           const res = await load(t.dir, (c.docx as string | undefined) ?? t.docx)
           setDocFontTable(res.parsed.fontTable)
@@ -958,9 +966,19 @@ describe('executable Word truths (pure formulas over parsed props)', () => {
               case 'linePt':
                 expect(linePt(res, c)).toBeCloseToPt(c.expect as number, tol)
                 break
-              case 'factor':
-                expect(lineHeightFactor(c.font!)).toBeCloseToPt(c.expect as number, c.tol ?? 0.0001)
+              case 'factor': {
+                const actual = lineHeightFactor(c.font!)
+                if (typeof c.probeSizePt === 'number' && typeof c.measuredFactor === 'number') {
+                  // word-faces.json gives the unrounded East Asian face box.
+                  // The probe records printed pitch at one size, in points.
+                  expect(actual).toBe(c.measuredFactor)
+                  expect(actual * c.probeSizePt).toBeCloseToPt(
+                    (c.expect as number) * c.probeSizePt,
+                    1 / 20,
+                  )
+                } else expect(actual).toBeCloseToPt(c.expect as number, c.tol ?? 0.0001)
                 break
+              }
               case 'krRoute':
                 expect(krCharsetRoute(c.font!)).toBe(c.expect)
                 break

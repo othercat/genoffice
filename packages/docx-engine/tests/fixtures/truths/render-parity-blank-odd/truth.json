@@ -23,7 +23,5 @@
       "note": "TOC lands on physical page 3 after the parity blank"
     }
   ],
-  "docx": "probe.docx",
-  "status": "failing",
-  "note": "gen inserts the parity blank but the A3.2 invariant fails: page gaps built != page boundaries (gapBoundaryMismatch 2)"
+  "docx": "probe.docx"
 }

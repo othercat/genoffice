@@ -29,16 +29,14 @@
       "page": 3,
       "expect": 89.13,
       "tol": 0.6,
-      "note": "S3 line=300 auto adds the font line extra ~3.2 (gen 85.83: the multiple adds nothing to a picture-only strip paragraph)",
-      "status": "failing"
+      "note": "S3 line=300 auto adds the font line extra ~3.2"
     },
     {
       "kind": "pageTextTopPt",
       "page": 4,
       "expect": 95.85,
       "tol": 0.6,
-      "note": "S4 after=200 adds 10 (gen 85.83: w:after of a picture-only strip paragraph is not reserved)",
-      "status": "failing"
+      "note": "S4 after=200 adds 10"
     },
     {
       "kind": "pageTextTopPt",

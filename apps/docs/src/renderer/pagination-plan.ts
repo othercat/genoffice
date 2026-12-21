@@ -417,9 +417,19 @@ export function buildBlockPlan(
 ): Map<PmNode, BlockPlan> {
   const plans = new Map<PmNode, BlockPlan>()
   let prev: PmNode | undefined
+  let sectionAfterPt: number | undefined
   let index = 0
   doc.forEach((node, pos) => {
-    if (isSkippedProtected(node)) return
+    if (isSkippedProtected(node)) {
+      if (
+        node.attrs.label === 'Section break paragraph' &&
+        typeof node.attrs.docxIndex === 'number'
+      ) {
+        const spacing = props.paraEffective(node.attrs.docxIndex)?.spacing
+        sectionAfterPt = spacing?.afterAuto ? props.autoSpacingPt : (spacing?.after ?? 0) / 20
+      }
+      return
+    }
     const docxIndex =
       typeof node.attrs.docxIndex === 'number' ? (node.attrs.docxIndex as number) : undefined
     const base = {
@@ -469,9 +479,14 @@ export function buildBlockPlan(
       const leadingBr = c.hasText && c.leading > 0 && !c.leadingCut
       const spaceBeforePt = paraSpaceBeforePt(node, eff, prev, index, props)
       const sectionFirst = docxIndex !== undefined && !!props.forcedSectionStarts?.has(docxIndex)
+      const previousAfter = sectionFirst ? sectionAfterPt : undefined
       const leadExcessPt =
         index > 0 && spaceBeforePt
-          ? Math.max(0, Math.round((spaceBeforePt - prevSpaceAfterPt(prev, props)) * 10) / 10)
+          ? Math.max(
+              0,
+              Math.round((spaceBeforePt - (previousAfter ?? prevSpaceAfterPt(prev, props))) * 10) /
+                10,
+            )
           : undefined
       const forcedLeadSpacePt =
         pageBreakBefore && props.pageBreakBeforeKeepsSpace ? leadExcessPt : undefined
@@ -549,6 +564,7 @@ export function buildBlockPlan(
     // a body-level bookmark marker is no paragraph: the spacing neighbours are
     // the blocks around it
     if (node.attrs.invisibleMarker) return
+    sectionAfterPt = undefined
     prev = node
     index++
   })

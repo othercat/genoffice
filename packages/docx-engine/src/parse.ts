@@ -1433,6 +1433,9 @@ async function buildBlockOf(
       type: 'passthrough',
       label: 'Section break paragraph',
       previewText: '',
+      // A zero-height section mark still supplies the preceding paragraph's
+      // spacing when the next page's first paragraph has space before.
+      format: { effective: resolveParagraphPropsXml(xml, resolverOf(ctx)) },
       ...(sectPrChange ? { sectPrChange } : {}),
     }
   }
@@ -3425,6 +3428,7 @@ function extractTextboxes(
     groupFill?: string,
     nested?: boolean,
     ctm?: GroupCtm | null,
+    band = false,
   ): TextboxDisplay | null => {
     // a grouped shape's xfrm lives in the group's child space (chOff/chExt):
     // sizes are measured in drawing EMU, before any rounding to px
@@ -3493,7 +3497,9 @@ function extractTextboxes(
         // and nothing else would paint it (the decorative-rule path only
         // takes a lone drawing paragraph)
         const filledSibling = (grouped || multiDrawing) && !!findChild(spPr ?? {}, 'a:solidFill')
-        if (!filledSibling && (!Number.isFinite(cy) || cy * scaleY <= 130000)) return null
+        // Even a hairline rectangle excludes text when it wraps above and below.
+        if (!filledSibling && !(band && cy > 0) && (!Number.isFinite(cy) || cy * scaleY <= 130000))
+          return null
       }
     }
     const box: TextboxDisplay = { paras: [] }
@@ -3955,7 +3961,13 @@ function extractTextboxes(
       nested?: boolean,
     ): void => {
       wspCount++
-      const box = buildWpsBox(shape, groupFill, nested, ctm)
+      const box = buildWpsBox(
+        shape,
+        groupFill,
+        nested,
+        ctm,
+        meta.topBottom && meta.relV === 'paragraph',
+      )
       if (!box) return
       if (ctm) {
         const xfrm = findChild(findChild(shape, 'wps:spPr') ?? {}, 'a:xfrm')
@@ -7546,7 +7558,9 @@ function hfShapeDrawingSvg(frag: string): string | null {
     if (cx < 0 || cy < 0 || cx + cy <= 0) return null
     if ((cx === 0 || cy === 0) && !stroke) return null
     const geom = parseCustGeom(wsp, cx, cy)
-    const d = [geom?.path, geom?.fillPath].filter(Boolean).join(' ')
+    const d = /<a:prstGeom\b[^>]*\bprst="rect"/.test(spPr)
+      ? 'M 0 0 L 1 0 L 1 1 L 0 1 Z'
+      : [geom?.path, geom?.fillPath].filter(Boolean).join(' ')
     if (!d) return null
     // a zero-extent rule's centered stroke would hang half outside the box
     // the <img> clips to; the group extent is sized for the stroke, so centre it
@@ -8452,9 +8466,13 @@ function hfParagraphs(
     const pNode = node
     let runs = extractRuns(pNode, ctx)
     // Word lays an inline picture out at its run position (after a tab, on the
-    // text line); only a picture sharing its paragraph with text takes this
-    // path, picture-only paragraphs stay on the part-level image list
-    if (runs.length > 0 && tableMedia && hasDeepChildOutside(pNode, WP_INLINE, TXBX_CONTENT)) {
+    // text line). Picture-only lines with spacing also need their paragraph.
+    const inline = tableMedia && hasDeepChildOutside(pNode, WP_INLINE, TXBX_CONTENT)
+    const format = inline && !runs.length ? hfStyledParaFormat(pNode, ctx) : undefined
+    if (
+      inline &&
+      (runs.length || format?.spaceAfter || format?.spaceBefore || (format?.lineSpacing ?? 1) > 1)
+    ) {
       runs = extractRuns(
         pNode,
         { ...ctx, mediaByRid: tableMedia } as BuildContext,
@@ -9660,7 +9678,11 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
       meta.imageRelV = posVFrom
       meta.imagePosV = alignV as ImageMeta['imagePosV']
     }
-    if ((posHFrom === 'page' || posHFrom === 'margin') && offsetX !== undefined && !alignH)
+    if (
+      (posHFrom === 'page' || posHFrom === 'margin' || posHFrom === 'character') &&
+      offsetX !== undefined &&
+      !alignH
+    )
       meta.imageRelH = posHFrom
     if (alignH && offsetX === undefined) {
       if (posHFrom === 'page' || posHFrom === 'margin') meta.imageRelH = posHFrom

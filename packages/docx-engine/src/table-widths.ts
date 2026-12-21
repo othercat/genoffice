@@ -18,7 +18,8 @@ import { attrsOf, childrenThroughSdt, findChild, findChildren, type XNode } from
  * narrows it). Undefined unless every column got a value — partial data would skew
  * the ratio worse than the tblGrid fallback.
  */
-function tcwColumnWidths(tbl: XNode, pctTableTwips = 0): number[] | undefined {
+function tcwColumnWidths(tbl: XNode, pctTableTwips = 0) {
+  let allPct = true
   const cols: number[] = []
   let colCount = 0
   for (const tr of childrenThroughSdt(tbl, 'w:tr')) {
@@ -40,14 +41,17 @@ function tcwColumnWidths(tbl: XNode, pctTableTwips = 0): number[] | undefined {
           : a['w:type'] === 'pct' && pctTableTwips > 0
             ? Math.round(((Number(a['w:w']) || 0) / 5000) * pctTableTwips)
             : 0
-      if (span === 1 && w > 0) cols[idx] = Math.max(cols[idx] || 0, w)
+      if (span === 1 && w > 0) {
+        if (a['w:type'] !== 'pct') allPct = false
+        cols[idx] = Math.max(cols[idx] || 0, w)
+      }
       idx += span
     }
     colCount = Math.max(colCount, idx + edges.after)
   }
   if (colCount === 0) return undefined
   for (let i = 0; i < colCount; i++) if (!(cols[i] > 0)) return undefined
-  return cols.slice(0, colCount)
+  return { widths: cols.slice(0, colCount), allPct }
 }
 
 /**
@@ -315,9 +319,10 @@ export function declaredTableWidths(
       pctWidths.some((w) => Math.abs(gridTotalRaw - w) <= w * SAVED_GRID_TOLERANCE))
   // Cell-level w:tcW is Word's actual layout input for auto tables; generators often
   // leave a stale evenly-split tblGrid behind. When the two disagree, tcW wins.
-  const tcwWidths = tcwColumnWidths(tbl, widthPct ? (pctWidths[0] ?? gridTotalRaw) : 0)
+  const preferred = tcwColumnWidths(tbl, widthPct ? (pctWidths[0] ?? gridTotalRaw) : 0)
   let tcwWins = false
-  if (tcwWidths) {
+  if (preferred) {
+    const tcwWidths = preferred.widths
     const tcwTotal = tcwWidths.reduce((a, b) => a + b, 0)
     const tcwPct = tcwWidths.map((w) => (w / tcwTotal) * 100)
     // Fixed layout draws the saved grid when its total agrees with tcW (Word
@@ -346,10 +351,17 @@ export function declaredTableWidths(
     const spacingRoom = tblSpacing
       ? CELL_SPACING_GAPS_PER_COLUMN * tblSpacing * tcwWidths.length
       : 0
+    // A complete percentage allocation overrides even a non-uniform grid
+    // of the same total width. Mixed units and saved dxa layouts still keep it.
+    const pctShares =
+      !fixedLayout &&
+      widthPct &&
+      preferred.allPct &&
+      Math.abs(tcwTotal - (pctWidths[0] ?? gridTotalRaw)) <= gridRounding
     const disagree =
       !colWidthsPct ||
       colWidthsPct.length !== tcwPct.length ||
-      (uniformGrid &&
+      ((uniformGrid || pctShares) &&
         colWidthsPct.some((w, i) => Math.abs(w - tcwPct[i]) > TCW_GRID_PCT_TOLERANCE)) ||
       ((fixedLayout || (tblWAuto && !gridIsShrunkLayout)) &&
         (gridExcess < -gridRounding || gridExcess > gridRounding + spacingRoom)) ||
@@ -438,7 +450,9 @@ export function tableWidthFields(
   // no w:tcW at all: Word lays the pct table out from the cell content and never
   // consults the generator's grid (probe 2026-10-20: uniform and skewed grids
   // give identical columns)
-  if (!fixedLayout && widthPct && tableLacksTcW(tbl)) model.contentAutofit = true
+  const dxaPlaceholder = uniformGrid && tblWType === 'dxa' && tblWValue > 0
+  if (!fixedLayout && (widthPct || dxaPlaceholder) && tableLacksTcW(tbl))
+    model.contentAutofit = true
   model.autoFit =
     fixedLayout || (!autoWidth && !widthPct) ? 'fixed' : widthPct === 100 ? 'window' : 'contents'
   if (fixedLayout) model.fixedLayout = true

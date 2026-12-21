@@ -55,8 +55,8 @@
         "left": 426,
         "right": 576
       },
-      "status": "failing",
-      "note": "A5 margin inside on an EVEN page = the right (binding) side; gen resolves inside as left on every page (page parity not modelled)"
+      "render": true,
+      "note": "A5 margin inside on an EVEN page = the right (binding) side"
     },
     {
       "kind": "floatTableGeom",

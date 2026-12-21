@@ -171,11 +171,14 @@ describe('resolveTabTarget', () => {
     const r = resolveTabTarget(input)
     expect(r.wrap).toBe(true)
     expect(r.collapsed).toBe(false)
-    // text behind the tab keeps the flush-right pin (here past x: collapsed)
+    // An exact edge stop with text can still pin. A grid stop beyond it wraps.
     expect(resolveTabTarget({ ...input, restBlank: false })).toMatchObject({
       wrap: false,
       collapsed: true,
     })
+    const past = { ...input, restBlank: false, paraW: 620, segWidth: 18, restWidth: 18 }
+    expect(resolveTabTarget(past).wrap).toBe(true)
+    expect(resolveTabTarget({ ...past, atLineStart: true }).wrap).toBe(false)
     // a stop still inside the column never wraps
     expect(resolveTabTarget({ ...input, x: 500 })).toMatchObject({ wrap: false, target: 528 })
     // a custom stop set exactly on the right edge is reached on the same line

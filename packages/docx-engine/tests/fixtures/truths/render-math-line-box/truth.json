@@ -23,8 +23,7 @@
       "nth": 0,
       "expect": 12.48,
       "tol": 0.6,
-      "note": "sub-only line: 0.95 em ascent + subscript baseline shift + 0.222 em descent; Chromium draws the MathML with STIX Two Math (no Cambria Math on the render machine): 15.12pt",
-      "status": "failing"
+      "note": "sub-only line: 0.95 em ascent + subscript baseline shift + 0.222 em descent"
     },
     {
       "kind": "mathLinePt",
@@ -32,8 +31,7 @@
       "nth": 1,
       "expect": 33.76,
       "tol": 0.6,
-      "note": "sum with undOvr limits: limit boxes 14.16 above and 12.0 below the main baseline; STIX ink-based limit boxes: 32.03pt",
-      "status": "failing"
+      "note": "sum with undOvr limits: limit boxes 14.16 above and 12.0 below the main baseline"
     },
     {
       "kind": "mathLinePt",
@@ -41,8 +39,7 @@
       "nth": 2,
       "expect": 24.69,
       "tol": 0.6,
-      "note": "display fraction: numerator 7.2 above, denominator 6.24 below; STIX fraction shifts: 20.58pt",
-      "status": "failing"
+      "note": "display fraction: numerator 7.2 above, denominator 6.24 below"
     }
   ],
   "docx": "probe.docx"

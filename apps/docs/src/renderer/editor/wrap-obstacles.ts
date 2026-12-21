@@ -311,6 +311,34 @@ export const pageBoxObstaclesSig = (m: PageBoxObstacles): string =>
 // last values written per element: a follow-up pass is only worth scheduling
 // when this pass decided differently, not when it re-asserts a value another
 // pre-measure pass (syncAnchorBands' strut drops) reset in between
+// A character-relative drawing starts after the ink preceding its anchor.
+// Measure advances rather than x coordinates: a side float displaces its
+// own line. Word excludes trailing separator spaces from the origin.
+function characterOffset(host: HTMLElement, img: HTMLElement, factor: number): number {
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!(n.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING)) break
+    if (!n.parentElement?.closest('.page-gap,.ProseMirror-widget')) texts.push(n as Text)
+  }
+  const range = document.createRange()
+  let width = 0,
+    bottom: number | undefined
+  for (let i = texts.length - 1; i >= 0; i--) {
+    const text = texts[i]
+    const end = bottom === undefined ? text.data.trimEnd().length : text.length
+    if (!end) continue
+    range.setStart(text, 0)
+    range.setEnd(text, end)
+    for (const r of Array.from(range.getClientRects()).reverse()) {
+      if (bottom !== undefined && r.bottom < bottom - r.height / 2) return width / factor
+      bottom ??= r.bottom
+      width += r.width
+    }
+  }
+  return width / factor + (parseFloat(getComputedStyle(host).textIndent) || 0)
+}
+
 const lastWritten = new WeakMap<HTMLElement, string>()
 
 /**
@@ -384,6 +412,7 @@ export function syncWrapObstacles(
   let cutTurns = 0
   // turns inside the previous block reset in front of this one (once, like pageLeadsOf)
   let innerTurnBefore = false
+  let pageIndex = 0
   for (const el of Array.from(pm.children) as HTMLElement[]) {
     if (el.classList.contains('page-gap')) {
       if (isPageTurn(el) && !insideFloatTable(el)) {
@@ -401,11 +430,13 @@ export function syncWrapObstacles(
       continue
     }
     if (innerTurnBefore) domTurns++
-    innerTurnBefore = Array.from(el.querySelectorAll('.page-gap-inline')).some(
-      (g) => isPageTurn(g) && !insideFloatTable(g),
-    )
+    // A split across several cells has a zero-height cut instead of a gap band.
+    innerTurnBefore = Array.from(
+      el.querySelectorAll('.page-gap-inline, .page-gap-cut:not(.page-cut-overlay)'),
+    ).some((g) => (isPageTurn(g) || g.classList.contains('page-gap-cut')) && !insideFloatTable(g))
     const leadPage = pageLeads.get(el)
     if (leadPage !== undefined) {
+      pageIndex = leadPage
       cutTurns++
       rects = []
       seedHeader(
@@ -413,12 +444,24 @@ export function syncWrapObstacles(
         gapBottom(el.previousElementSibling) ?? rel(el.getBoundingClientRect()).top,
       )
     }
+    if (el.dataset.bindingSide) {
+      writes.push({ el, style: {}, data: { evenBinding: pageIndex % 2 ? '1' : undefined } })
+    }
     if (el.classList.contains('doc-protected-floating')) {
       if (el.classList.contains('doc-protected-pagepinned')) continue
       collectWrapper(el, rel, rects, writes, factor, planOf, shadow)
       continue
     }
     if (!isTextBlock(el)) continue
+    if (el.classList.contains('doc-anchor-host')) {
+      for (const img of el.querySelectorAll<HTMLElement>('img[data-character-x]')) {
+        writes.push({
+          el: img,
+          style: { '--character-x': px(characterOffset(el, img, factor)) },
+          data: {},
+        })
+      }
+    }
     const imgs = sideImagesOf(el)
     if (rects.length === 0 && el.dataset.obsMode !== '1' && !(imgs.length && floats.length)) {
       recordFloats(imgs, rel, floats)
@@ -980,7 +1023,9 @@ function placeParagraph(
     parseFloat(cs.borderLeftWidth) || 0,
     parseFloat(cs.borderRightWidth) || 0,
   ]
-  const top = r.top + border[0] + base[0]
+  // A relative glyph shift does not move the flow line that clears the band.
+  const top =
+    r.top + border[0] + base[0] - (cs.position === 'relative' ? parseFloat(cs.top) || 0 : 0)
   const colLeft = r.left + border[1] + base[1]
   const colRight = r.right - border[2] - base[2]
   const lh = parseFloat(cs.lineHeight)

@@ -18,11 +18,10 @@
       "tol": 1.5
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 1,
       "expect": 36.05,
-      "note": "fixed margin ignores the header; gen 38.33: canvas body top under a fixed margin sits 1-2pt low",
-      "status": "failing"
+      "note": "fixed margin ignores the header"
     },
     {
       "kind": "headerTextTopPt",
@@ -32,11 +31,9 @@
       "tol": 1.5
     },
     {
-      "kind": "pageTextTopPt",
+      "kind": "pageLineTopPt",
       "page": 2,
-      "expect": 36.05,
-      "status": "failing",
-      "note": "gen 37.13: canvas body top under a fixed margin sits 1-2pt low"
+      "expect": 36.05
     }
   ],
   "docx": "probe.docx"

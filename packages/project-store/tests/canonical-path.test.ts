@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -236,22 +236,6 @@ describe('canonical path identity', () => {
 describe('canonical path identity for symlinks', () => {
   let tmpDir: string
   let store: ProjectStore
-  let canSymlink = false
-
-  beforeAll(() => {
-    const probe = mkdtempSync(join(tmpdir(), 'project-store-symlink-probe-'))
-    try {
-      const target = join(probe, 'target.docx')
-      writeFileSync(target, 'doc', 'utf8')
-      symlinkSync(target, join(probe, 'link.docx'), 'file')
-      canSymlink = true
-    } catch {
-      canSymlink = false
-    } finally {
-      rmSync(probe, { recursive: true, force: true })
-    }
-  })
-
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), 'project-store-symlink-'))
     store = new ProjectStore(tmpDir)
@@ -262,15 +246,17 @@ describe('canonical path identity for symlinks', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  afterAll(() => {
-    canSymlink = false
-  })
-
-  it.skipIf(!canSymlink)('resolves a symlink to the same identity as its target', () => {
+  it('resolves a symlink to the same identity as its target', ({ skip }) => {
     const target = join(tmpDir, 'target.docx')
     writeFileSync(target, 'doc', 'utf8')
     const link = join(tmpDir, 'link.docx')
-    symlinkSync(target, link, 'file')
+    try {
+      symlinkSync(target, link, 'file')
+    } catch (error) {
+      if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM')
+        return skip('Creating symlinks requires Developer Mode or an elevated Windows account')
+      throw error
+    }
 
     const real = store.resolveChatForFile(target)
     store.appendChatMessage(real.projectId, real.chatId, { role: 'user', text: 'q' })

@@ -24,16 +24,14 @@
       "block": 0,
       "expect": 18.0,
       "tol": 0.15,
-      "note": "P1 Sakkal Majalla 12 via altName; Word 18.0 on digit-free lines, 19.44 on lines holding the Traditional Arabic digits; gen lifts every line to 19.43 (rtl-run digit rule, leftover)",
-      "status": "failing"
+      "note": "P1 Sakkal Majalla 12 via altName; Word 18.0 on digit-free lines, 19.44 on lines holding the Traditional Arabic digits"
     },
     {
       "kind": "linePt",
       "block": 4,
       "expect": 18.0,
       "tol": 0.15,
-      "note": "P5 Sakkal Majalla 12 declared; Word 18.0 on digit-free lines, 19.44 on lines holding the Traditional Arabic digits; gen lifts every line to 19.43 (rtl-run digit rule, leftover)",
-      "status": "failing"
+      "note": "P5 Sakkal Majalla 12 declared; Word 18.0 on digit-free lines, 19.44 on lines holding the Traditional Arabic digits"
     },
     {
       "kind": "resolvedFace",
@@ -57,8 +55,7 @@
       "block": 8,
       "expect": 15.12,
       "tol": 0.15,
-      "note": "P9 Cambria 12 line 259; gen 15.80 (pre-existing Cambria fallback pitch gap)",
-      "status": "failing"
+      "note": "P9 Cambria 12 line 259"
     },
     {
       "kind": "linePt",

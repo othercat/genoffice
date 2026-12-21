@@ -117,6 +117,18 @@
       }
     },
     {
+      "id": "missing-song-suffix",
+      "rule": "han",
+      "when": { "name": "^[\u3400-\u9fff]{2,}\u5b8b\u4f53$" },
+      "target": "Microsoft YaHei",
+      "behavioural": true,
+      "source": {
+        "kind": "probe",
+        "date": "2026-10-22",
+        "probe": "hg-missing-substitution case 10: a missing Han family ending in Songti takes the GB fallback (17.04 to 17.28 pt at 10 pt). Bare SimSun and FangSong are separate faces."
+      }
+    },
+    {
       "id": "han",
       "rule": "han",
       "when": { "name": { "ref": "HAN_RE" } },

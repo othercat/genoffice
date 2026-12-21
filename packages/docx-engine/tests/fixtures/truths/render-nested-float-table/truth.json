@@ -29,8 +29,7 @@
       "nth": 0,
       "expect": 13.05,
       "tol": 0.6,
-      "note": "row 1: tblpY 261 twips below the cell content top; gen floats the nested table 12.42pt below the cell content top (margin-top 17.4px minus the cell padding convention), 0.63pt short of Word",
-      "status": "failing"
+      "note": "row 1: tblpY 261 twips below the cell content top"
     },
     {
       "kind": "nestedTableTopPt",
@@ -38,8 +37,7 @@
       "nth": 1,
       "expect": 13.05,
       "tol": 0.6,
-      "note": "row 2: same offset against its own cell, nowhere near page Y; gen 12.42pt, same as row 1",
-      "status": "failing"
+      "note": "row 2: same offset against its own cell, nowhere near page Y"
     },
     {
       "kind": "textTopDeltaPt",

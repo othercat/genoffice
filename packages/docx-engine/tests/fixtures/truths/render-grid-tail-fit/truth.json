@@ -38,22 +38,19 @@
       "kind": "blockPage",
       "block": 17,
       "expect": 9,
-      "note": "remain 15: stays (threshold ~14.5 = half pitch + half natural line)",
-      "status": "failing"
+      "note": "remain 15: stays (threshold ~14.5 = half pitch + half natural line)"
     },
     {
       "kind": "blockPage",
       "block": 21,
       "expect": 11,
-      "note": "remain 18: stays",
-      "status": "failing"
+      "note": "remain 18: stays"
     },
     {
       "kind": "blockPage",
       "block": 25,
       "expect": 13,
-      "note": "remain 20: stays",
-      "status": "failing"
+      "note": "remain 20: stays"
     }
   ],
   "docx": "probe.docx"

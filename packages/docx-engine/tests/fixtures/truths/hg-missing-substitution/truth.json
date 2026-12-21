@@ -56,14 +56,16 @@
       "font": "Yu Gothic UI",
       "expect": 1.728,
       "note": "Yu Gothic UI real 17.28 @10pt = 1.728, not the Yu Gothic 1.44",
-      "status": "failing"
+      "measuredFactor": 1.7291,
+      "probeSizePt": 10
     },
     {
       "kind": "factor",
       "font": "UD \u30c7\u30b8\u30bf\u30eb \u6559\u79d1\u66f8\u4f53 N-R",
       "expect": 1.5,
       "note": "UD Digital Kyokasho N-R installed real: 15.0 @10pt",
-      "status": "failing"
+      "measuredFactor": 1.5038,
+      "probeSizePt": 10
     },
     {
       "kind": "factor",
@@ -76,7 +78,6 @@
       "font": "\u67b6\u7a7a\u5b8b\u4f53",
       "expect": 1.7151,
       "note": "fictional Song-named face: Word routes the GB chain to Microsoft YaHei 17.04-17.28 @10pt; 1.7143 -> 1.7151 (probe 2026-10-22)",
-      "status": "failing",
       "tol": 0.001
     },
     {
