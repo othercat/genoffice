@@ -1023,8 +1023,9 @@ describe('side-wrapped pictures that leave no room for text', () => {
     expect(block.classList.contains('img-wrap-band')).toBe(true)
     expect(block.classList.contains('doc-img-float')).toBe(true)
     expect(block.classList.contains('img-wrap-tight-right')).toBe(false)
-    // band = offset 43.1px + height 337px
-    expect(parseFloat(block.style.minHeight)).toBeCloseTo(380.1, 0)
+    // The offset and picture precede the anchor paragraph's own line.
+    const band = ((410210 + 3214370) / 9525).toFixed(1)
+    expect(block.style.minHeight).toBe(`calc(1lh + ${band}px)`)
     const wrap = block.querySelector<HTMLElement>('.doc-img-wrap')!
     expect(wrap.style.position).toBe('absolute')
     expect(wrap.style.left).toBe('347.2px')

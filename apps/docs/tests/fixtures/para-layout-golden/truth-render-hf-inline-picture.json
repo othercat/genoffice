@@ -21,8 +21,14 @@
   "cellHashes": [],
   "boxParagraphs": 0,
   "boxHashes": [],
-  "hfParagraphs": 3,
-  "hfHashes": ["d9ff887cdfcbf191", "dde5599d1e8734f6", "ec03eced3ef27d82"],
+  "hfParagraphs": 5,
+  "hfHashes": [
+    "d9ff887cdfcbf191",
+    "7d4bd97c1c722e20",
+    "482d92e73be1da59",
+    "dde5599d1e8734f6",
+    "ec03eced3ef27d82"
+  ],
   "noteParagraphs": 0,
   "noteHashes": []
 }

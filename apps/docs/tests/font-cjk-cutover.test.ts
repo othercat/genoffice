@@ -44,20 +44,17 @@ describe('East Asian line factors follow hhea (ascent + descent) x 1.3', () => {
   })
 
   it('missing names Word for Mac lays out in SimSun (probe 2026-10-22)', () => {
-    // Hanyi Shusong, PingFang SC by its localized name, a fictional Song name
-    for (const name of [
-      '\u6c49\u4eea\u4e66\u5b8b\u4e8cKW',
-      '\u82f9\u65b9-\u7b80',
-      '\u67b6\u7a7a\u5b8b\u4f53',
-    ]) {
+    // Hanyi Shusong, PingFang SC by its localized name, both without a Songti suffix
+    for (const name of ['\u6c49\u4eea\u4e66\u5b8b\u4e8cKW', '\u82f9\u65b9-\u7b80']) {
       expect(resolveDeclaredFace(name)?.family.toLowerCase()).toBe('simsun')
       expect(lineHeightFactor(name)).toBe(1.3)
     }
   })
 
-  it('the fictional Song name lifts kana-free text to SimSun only; gap glyphs go YaHei', () => {
-    // word-truths L186 records 17.04-17.28 @10pt for "a i u abc" under the name:
-    // text-driven, the name alone meters SimSun (probe 2026-10-22, Han text)
+  it('uses the GB fallback for the fictional Song name (hg-missing-substitution)', () => {
+    const name = '\u67b6\u7a7a\u5b8b\u4f53'
+    expect(resolveDeclaredFace(name)?.family.toLowerCase()).toBe('microsoft yahei')
+    expect(lineHeightFactor(name)).toBe(1.7157)
     expect(simsunGapLineFactor('\u67b6\u7a7a\u5b8b\u4f53')).toBe(1.7157)
   })
 

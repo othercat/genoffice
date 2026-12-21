@@ -14960,7 +14960,7 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   padding-block: 0.01em 0.62em;
 }
 
-.doc-inline-math-display math[displaystyle='true'] munderover > :nth-child(2) {
+.doc-inline-math-display math[displaystyle='true'] munderover > :first-child + * {
   padding-block: 0.36em 0.15em;
 }
 

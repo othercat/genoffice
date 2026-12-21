@@ -312,7 +312,9 @@ describe('VML horizontal rule sharing a text paragraph', () => {
   it('follows a fixed (exact/atLeast) paragraph line height for the rule line', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/styles.css'), 'utf8')
     const rule = /\.doc-inline-rule \{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(rule).toContain('padding-top: calc(1lh - 0.22em - var(--doc-rule-h, 1px))')
+    expect(rule).toContain(
+      'padding-top: max(calc(1lh - 0.22em - var(--doc-rule-h, 1px)), calc(1lh - 1em))',
+    )
     expect(rule).not.toMatch(/margin-(top|bottom):/)
     // the global border-box sizing would swallow the padded height and paint nothing
     expect(rule).toContain('box-sizing: content-box')
