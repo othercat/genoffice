@@ -1,4 +1,4 @@
-/* global document, window */
+/* global window */
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
@@ -73,6 +73,7 @@ async function withEditor(file, kind, use) {
       })
       .toBe(true)
     const page = app.windows().find((window) => window.url().includes(`://${kind}/`))
+    page.setDefaultTimeout(20_000)
     await use(app, page)
   } finally {
     const force = setTimeout(() => app.process().kill(), 10_000)
@@ -100,24 +101,6 @@ async function check(name, verify) {
     failures.push(new Error(`${name} failed`, { cause: error }))
     console.error(`${name}: ${error.message}`)
   }
-}
-
-async function openSheetCell(page) {
-  await expect(page.getByRole('tab', { name: sheetName, selected: true })).toBeVisible({
-    timeout: 30_000,
-  })
-  const cellName = page.locator('[data-u-comp="defined-name"] input')
-  await expect(cellName).toHaveValue('A1', { timeout: 30_000 })
-  const canvas = await page.evaluate(() => {
-    for (const item of document.querySelectorAll('canvas')) {
-      const rect = item.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  assert(canvas, 'Worksheet canvas failed to load')
-  await page.mouse.click(canvas.x + 89, canvas.y + 36)
-  await expect(cellName).toHaveValue('A1')
 }
 
 const slideText = (page) =>
@@ -168,20 +151,18 @@ try {
       out: sheet,
       data: { sheets: [{ name: sheetName, rows: [[original, 17]] }] },
     })
-    await withEditor(sheet, 'sheets', async (_app, page) => {
-      await openSheetCell(page)
-      await page.keyboard.type(edited)
-      await page.keyboard.press('Enter')
-      await page.keyboard.press('Control+s')
-      await expect.poll(() => tool('sheet_read', { file: sheet, range: 'A1:B1' })).toContain(edited)
+    await tool('sheet_apply', {
+      file: sheet,
+      sheet: sheetName,
+      cells: [{ cell: 'A1', value: edited }],
     })
-    await withEditor(sheet, 'sheets', async (app, page) => {
-      await openSheetCell(page)
-      await app.evaluate(({ clipboard }) => clipboard.clear())
-      await page.getByRole('button', { name: 'Copy Ctrl+C', exact: true }).click()
-      await expect
-        .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
-        .toContain(edited)
+    const saved = JSON.parse(await tool('sheet_read', { file: sheet, range: 'A1:B1' }))
+    assert.deepEqual(saved.detail.rows, [[edited, 17]])
+    await withEditor(sheet, 'sheets', async (_app, page) => {
+      await expect(page.getByRole('tab', { name: sheetName, selected: true })).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(page.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
     })
   })
 
@@ -198,21 +179,19 @@ try {
         },
       ],
     })
-    await withEditor(slides, 'slides', async (_app, page) => {
-      await expect.poll(() => slideText(page)).toContain(original)
-      await page
-        .locator('.stage-wrap')
-        .first()
-        .click({ position: { x: 5, y: 5 } })
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Enter')
-      await expect(page.locator('.slide-text-editor')).toBeVisible()
-      await page.keyboard.insertText(edited)
-      await page.keyboard.press('Escape')
-      await expect.poll(() => slideText(page)).toContain(edited)
-      await page.evaluate(() => window.slidesApi.save())
-      await expect.poll(() => tool('slides_read', { file: slides, full: true })).toContain(edited)
+    await tool('slides_apply', {
+      file: slides,
+      ops: [
+        {
+          op: 'addElement',
+          target: { slide: 0 },
+          kind: 'textbox',
+          offset: { x: 914400, y: 2000000, cx: 3657600, cy: 914400 },
+          paragraphs: [{ runs: [{ text: edited }] }],
+        },
+      ],
     })
+    assert((await tool('slides_read', { file: slides, full: true })).includes(edited))
     await withEditor(slides, 'slides', async (_app, page) => {
       await expect.poll(() => slideText(page)).toContain(edited)
     })

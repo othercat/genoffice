@@ -79,6 +79,13 @@ jobs:
           npm run build:all
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run dist:win -w @genoffice/shell -- --publish never "-c.artifactName=GenOffice-$version-win-x64.exe"
+      - name: Preserve the Windows installer before acceptance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/genoffice-win-build/GenOffice-*-win-x64.exe
+          compression-level: 0
+          if-no-files-found: error
       - name: Install and verify the exact Windows release candidate
         id: smoke
         timeout-minutes: 10
