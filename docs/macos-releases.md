@@ -40,6 +40,8 @@ git push origin "refs/tags/v$version"
 node scripts/publish-mac.cjs "$STAGE/assets" "$STAGE/notes.md" "$PREVIOUS_ZIP"
 ```
 
-The script creates a draft with the ZIP, optional delta, SHA256SUMS and update manifest and dispatches [macOS release](../.github/workflows/release-mac.yml). A read-only job runs the regression tests. The publishing job checks the tag and main branch, the supplied ZIP hash, release metadata, signatures and extension. It checks the draft and asset IDs again before making it the latest release. No workflow signing keys are needed. If checking fails, inspect the draft and the run before retrying. For an unchanged draft, dispatch the workflow with the same SHA-256. Do not reuse a published tag.
+The script creates a draft with the ZIP, optional delta, SHA256SUMS and update manifest and dispatches [Desktop release](../.github/workflows/release-mac.yml). A read-only macOS job runs the regression tests. The Windows x64 job builds and installs the NSIS installer on GitHub Actions, then verifies DOCX, XLSX and PPTX edit/save/reopen, PDF export and installed MCP. Dispatch with a blank SHA-256 to verify a Windows candidate without creating a release.
+
+After both jobs pass, the publishing job checks the tag, main branch, macOS assets and the exact Windows installer hash. It attaches the installer and `SHA256SUMS-windows.txt` to the same draft before publishing it. Windows installers from this workflow are unsigned and use manual downloads. If a check fails, inspect the draft and workflow run. To retry an unchanged draft, use the same macOS SHA-256. Keep the same Windows build artifact when retrying publication after an attachment has been uploaded. Use a new tag for subsequent releases.
 
 Confirm the release via GitHub, verify the bytes from the public download URL and check for updates from the installed app. Keep local installation records and document samples out of the release.

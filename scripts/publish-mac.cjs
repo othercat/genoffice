@@ -41,7 +41,7 @@ gh(
   '--verify-tag',
   '--draft',
   '--title',
-  'GenOffice ' + tag + ' for Apple silicon',
+  'GenOffice ' + tag + ' for macOS and Windows',
   '--notes-file',
   resolve(process.argv[3]),
   ...[...sums.map((line) => line.slice(66)), 'latest-mac.yml', 'SHA256SUMS'].map((name) =>

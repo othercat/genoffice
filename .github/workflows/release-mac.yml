@@ -1,22 +1,22 @@
-name: macOS release
+name: Desktop release
 on:
   workflow_dispatch:
     inputs:
       sha256:
-        description: SHA-256 of the locally verified Apple silicon ZIP
-        required: true
+        description: SHA-256 of the locally verified Apple silicon ZIP (blank for a Windows candidate only)
+        required: false
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-release
+  group: desktop-release-${{ inputs.sha256 != '' && 'publish' || 'candidate' }}
   cancel-in-progress: false
 
 jobs:
   check:
-    if: github.repository == 'othercat/genoffice' && github.ref == 'refs/heads/main'
+    if: github.repository == 'othercat/genoffice' && github.ref == 'refs/heads/main' && inputs.sha256 != ''
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -34,11 +34,86 @@ jobs:
           npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/mac-install.test.ts tests/window-close-guard.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
           npm run test -w @genoffice/docs -- tests/quicklook.test.ts tests/phonetic-guide.test.ts tests/story-revisions.test.ts tests/pagination-preview-revision-spots.test.ts
           npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts tests/help-sync.test.ts
+  windows:
+    if: github.repository == 'othercat/genoffice' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.smoke.outputs.sha256 }}
+      artifact: ${{ steps.smoke.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        with:
+          workspaces: |
+            apps/sheets/native/xlsx-engine
+            apps/sheets/native/win-clipboard-helper
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: hugohe3/ppt-master
+          ref: b158aa03624783107ba77c812383b29f6b9c3505
+          sparse-checkout: skills/ppt-master
+          path: .release-input/ppt-master
+          persist-credentials: false
+      - name: Build the Windows x64 installer from locked sources
+        run: |
+          $version = node -p 'require("./apps/shell/package.json").version'
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+          if ((node -p 'process.arch') -ne 'x64') { throw 'Expected a Windows x64 runner' }
+          $env:GENOFFICE_APP_VERSION = $version
+          $env:PPT_MASTER_BUNDLE_DIR = Join-Path $PWD '.release-input/ppt-master/skills/ppt-master'
+          $env:BUILD_DIR = Join-Path $env:RUNNER_TEMP 'genoffice-win-build'
+          $env:NODE_OPTIONS = '--max-old-space-size=6144'
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:all
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run dist:win -w @genoffice/shell -- --publish never "-c.artifactName=GenOffice-$version-win-x64.exe"
+      - name: Install and verify the exact Windows release candidate
+        id: smoke
+        run: |
+          $version = node -p 'require("./apps/shell/package.json").version'
+          $name = "GenOffice-$version-win-x64.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "genoffice-win-build/$name"
+          $install = Join-Path $env:RUNNER_TEMP 'genoffice-installed'
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          $process = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "NSIS exited with $($process.ExitCode)" }
+          $exe = Join-Path $install 'GenOffice.exe'
+          $resources = Join-Path $install 'resources'
+          foreach ($file in @('native/xlsx-sidecar.exe', 'native/win-clipboard-helper.exe', 'ocr/win-ocr.exe', 'skills/ppt-master/SKILL.md')) {
+            if (!(Test-Path -LiteralPath (Join-Path $resources $file))) { throw "Missing packaged resource: $file" }
+          }
+          $cliVersion = & (Join-Path $resources 'cli/genoffice.cmd') --version
+          if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "genoffice $version") { throw "Unexpected installed CLI version: $cliVersion" }
+          node scripts/smoke-windows-release.mjs $exe $version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant() -ne $hash) { throw 'Installer changed during verification' }
+          $out = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'windows-release')
+          Copy-Item -LiteralPath $installer -Destination $out.FullName
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "artifact=windows-release-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+          "### Verified Windows installer`n`n$hash  $name" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.smoke.outputs.artifact }}
+          path: ${{ runner.temp }}/windows-release/*.exe
+          compression-level: 0
+          if-no-files-found: error
   # Draft releases require push access. Keep that permission out of dependency
   # installation and regression tests. This job runs only the reviewed verifier.
   publish:
     runs-on: macos-15
-    needs: check
+    needs: [check, windows]
     permissions:
       contents: write
     timeout-minutes: 12
@@ -49,6 +124,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 22
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ${{ needs.windows.outputs.artifact }}
+          path: ${{ runner.temp }}/windows-release
       - name: Check the draft against main and the local build
         id: draft
         env:
@@ -63,12 +142,16 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
           id="$(gh release view "$tag" --json databaseId --jq .databaseId)"
           gh api "repos/$GITHUB_REPOSITORY/releases/$id" > "$RUNNER_TEMP/draft.json"
-          jq -e '.draft and (.prerelease | not) and (.assets | length == 3 or length == 4)' "$RUNNER_TEMP/draft.json"
+          win="GenOffice-${tag#v}-win-x64.exe"
+          jq -e --arg win "$win" '
+            .draft and (.prerelease | not) and
+            ([.assets[] | select(.name != $win and .name != "SHA256SUMS-windows.txt")] | length == 3 or length == 4)
+          ' "$RUNNER_TEMP/draft.json"
           echo "release=$(jq -r .id "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "assets=$(jq -c '[.assets[].id] | sort' "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
-          gh release download "$tag" --dir "$RUNNER_TEMP/assets"
-          if jq -e '.assets | length == 4' "$RUNNER_TEMP/draft.json"; then
+          gh release download "$tag" --dir "$RUNNER_TEMP/assets" --pattern '*.zip' --pattern '*.delta' --pattern latest-mac.yml --pattern SHA256SUMS
+          if jq -e 'any(.assets[]; .name | endswith(".delta"))' "$RUNNER_TEMP/draft.json"; then
             previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
             [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             base="GenOffice-${previous#v}-arm64.zip"
@@ -84,12 +167,13 @@ jobs:
           BASE: ${{ steps.draft.outputs.base }}
         run: |
           node scripts/verify-release-mac.cjs "$RUNNER_TEMP/assets" "$GITHUB_SHA" "$BASE"
-      - name: Publish the verified draft only if the release is still current
+      - name: Attach the verified Windows installer and publish the current draft
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.draft.outputs.tag }}
           DRAFT_ID: ${{ steps.draft.outputs.release }}
           ASSETS: ${{ steps.draft.outputs.assets }}
+          WINDOWS_SHA256: ${{ needs.windows.outputs.sha256 }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -102,6 +186,27 @@ jobs:
             test "$TAG" != "$latest"
             test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
           fi
+          win="GenOffice-${TAG#v}-win-x64.exe"
+          windows="$RUNNER_TEMP/windows-release"
+          [[ "$WINDOWS_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$(shasum -a 256 "$windows/$win" | cut -d' ' -f1)" = "$WINDOWS_SHA256"
+          printf '%s  %s\n' "$WINDOWS_SHA256" "$win" > "$windows/SHA256SUMS-windows.txt"
+          for name in "$win" SHA256SUMS-windows.txt; do
+            digest="sha256:$(shasum -a 256 "$windows/$name" | cut -d' ' -f1)"
+            if ! jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/draft.json"; then
+              gh release upload "$TAG" "$windows/$name"
+            fi
+            gh api "$repo/releases/$DRAFT_ID" | jq -e --arg name "$name" --arg digest "$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")'
+          done
+          gh api "$repo/releases/$DRAFT_ID" | jq -e --arg tag "$TAG" --arg win "$win" \
+            --argjson ids "$ASSETS" --slurpfile draft "$RUNNER_TEMP/draft.json" '
+            .draft and (.prerelease | not) and .tag_name == $tag and
+            ([$ids[]] - [.assets[].id] == []) and
+            (([.assets[].name] - [$win, "SHA256SUMS-windows.txt"] | sort) ==
+             ([$draft[0].assets[].name] - [$win, "SHA256SUMS-windows.txt"] | sort))'
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
           gh api -X PATCH "$repo/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq .html_url
           for attempt in {1..12}; do
             if [[ "$(gh api "$repo/releases/latest" --jq .tag_name)" == "$TAG" ]]; then exit 0; fi
