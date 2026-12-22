@@ -20,7 +20,10 @@ const env = {
   GENOFFICE_NO_SPARE_VIEW: '1',
 }
 delete env.ELECTRON_RUN_AS_NODE
-await writeFile(join(scratch, 'app-settings.json'), '{"onboardingSeen":true}')
+await writeFile(
+  join(scratch, 'app-settings.json'),
+  '{"onboardingSeen":true,"restoreLastSession":false}',
+)
 
 const bundle = join(dirname(executable), 'resources', 'cli', 'genoffice.cjs')
 const mcp = spawn(executable, [bundle, 'mcp'], {
@@ -64,8 +67,6 @@ async function withEditor(file, kind, use) {
     timeout: 45_000,
   })
   try {
-    const shell = await app.firstWindow()
-    await expect(shell.locator('.tab-bar')).toBeVisible({ timeout: 30_000 })
     await expect
       .poll(() => app.windows().some((page) => page.url().includes(`://${kind}/`)), {
         timeout: 30_000,
@@ -90,6 +91,7 @@ const sheet = join(scratch, 'release.xlsx')
 const slides = join(scratch, 'release.pptx')
 
 async function openSheetCell(page) {
+  await expect(page.getByText('Sheet1', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
   const cellName = page.locator('[data-u-comp="defined-name"] input')
   await expect(cellName).toHaveValue('A1', { timeout: 30_000 })
   const canvas = await page.evaluate(() => {
@@ -161,6 +163,7 @@ try {
   })
   await withEditor(sheet, 'sheets', async (app, page) => {
     await openSheetCell(page)
+    await app.evaluate(({ clipboard }) => clipboard.clear())
     await page.keyboard.press('Control+c')
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain(edited)
   })
