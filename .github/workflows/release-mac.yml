@@ -54,6 +54,7 @@ jobs:
           toolchain: stable-x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
         with:
+          cache-on-failure: true
           workspaces: |
             apps/sheets/native/xlsx-engine
             apps/sheets/native/win-clipboard-helper
@@ -80,6 +81,7 @@ jobs:
           npm run dist:win -w @genoffice/shell -- --publish never "-c.artifactName=GenOffice-$version-win-x64.exe"
       - name: Install and verify the exact Windows release candidate
         id: smoke
+        timeout-minutes: 10
         run: |
           $version = node -p 'require("./apps/shell/package.json").version'
           $name = "GenOffice-$version-win-x64.exe"

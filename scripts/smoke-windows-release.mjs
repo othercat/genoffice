@@ -86,12 +86,26 @@ async function withEditor(file, kind, use) {
 
 const original = 'GenOffice original'
 const edited = 'Windows saved edit'
+const sheetName = 'Release smoke'
 const doc = join(scratch, 'release.docx')
 const sheet = join(scratch, 'release.xlsx')
 const slides = join(scratch, 'release.pptx')
+const failures = []
+
+async function check(name, verify) {
+  try {
+    await verify()
+    console.log(`${name}: passed`)
+  } catch (error) {
+    failures.push(new Error(`${name} failed`, { cause: error }))
+    console.error(`${name}: ${error.message}`)
+  }
+}
 
 async function openSheetCell(page) {
-  await expect(page.getByText('Sheet1', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('tab', { name: sheetName, selected: true })).toBeVisible({
+    timeout: 30_000,
+  })
   const cellName = page.locator('[data-u-comp="defined-name"] input')
   await expect(cellName).toHaveValue('A1', { timeout: 30_000 })
   const canvas = await page.evaluate(() => {
@@ -134,81 +148,87 @@ try {
   }
   console.log(`Installed MCP ${version} initialized and listed tools`)
 
-  await tool('create_docx', { out: doc, markdown: original })
-  await withEditor(doc, 'docs', async (_app, page) => {
-    const paragraph = page.locator('.doc-page p').filter({ hasText: original }).first()
-    await paragraph.click({ timeout: 30_000 })
-    await page.keyboard.press('End')
-    await page.keyboard.insertText(` ${edited}`)
-    await page.keyboard.press('Control+s')
-    await expect.poll(() => tool('docs_read', { file: doc })).toContain(edited)
-  })
-  await withEditor(doc, 'docs', async (_app, page) => {
-    await expect(page.locator('.doc-page p').filter({ hasText: edited }).first()).toBeVisible()
-  })
-  console.log('DOCX edited, saved, read from disk with MCP and reopened in the installed editor')
-
-  await tool('create_xlsx', { out: sheet, data: [[original, 17]] })
-  await withEditor(sheet, 'sheets', async (app, page) => {
-    await openSheetCell(page)
-    await page.keyboard.type(edited)
-    await page.keyboard.press('Enter')
-    await app.evaluate(({ webContents }) => {
-      webContents
-        .getAllWebContents()
-        .find((item) => item.getURL().includes('://sheets/'))
-        ?.send('menu:action', 'save')
+  await check('DOCX edit, save, MCP readback and reopen', async () => {
+    await tool('create_docx', { out: doc, markdown: original })
+    await withEditor(doc, 'docs', async (_app, page) => {
+      const paragraph = page.locator('.doc-page p').filter({ hasText: original }).first()
+      await paragraph.click({ timeout: 30_000 })
+      await page.keyboard.press('End')
+      await page.keyboard.insertText(` ${edited}`)
+      await page.keyboard.press('Control+s')
+      await expect.poll(() => tool('docs_read', { file: doc })).toContain(edited)
     })
-    await expect.poll(() => tool('sheet_read', { file: sheet, range: 'A1:B1' })).toContain(edited)
+    await withEditor(doc, 'docs', async (_app, page) => {
+      await expect(page.locator('.doc-page p').filter({ hasText: edited }).first()).toBeVisible()
+    })
   })
-  await withEditor(sheet, 'sheets', async (app, page) => {
-    await openSheetCell(page)
-    await app.evaluate(({ clipboard }) => clipboard.clear())
-    await page.keyboard.press('Control+c')
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain(edited)
-  })
-  console.log('XLSX edited, saved, read from disk with MCP and reopened in the installed editor')
 
-  await tool('create_pptx', {
-    out: slides,
-    ops: [
-      {
-        op: 'addElement',
-        target: { slide: 0 },
-        kind: 'textbox',
-        offset: { x: 914400, y: 914400, cx: 3657600, cy: 914400 },
-        paragraphs: [{ runs: [{ text: original }] }],
-      },
-    ],
+  await check('XLSX edit, save, MCP readback and reopen', async () => {
+    await tool('create_xlsx', {
+      out: sheet,
+      data: { sheets: [{ name: sheetName, rows: [[original, 17]] }] },
+    })
+    await withEditor(sheet, 'sheets', async (_app, page) => {
+      await openSheetCell(page)
+      await page.keyboard.type(edited)
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Control+s')
+      await expect.poll(() => tool('sheet_read', { file: sheet, range: 'A1:B1' })).toContain(edited)
+    })
+    await withEditor(sheet, 'sheets', async (app, page) => {
+      await openSheetCell(page)
+      await app.evaluate(({ clipboard }) => clipboard.clear())
+      await page.getByRole('button', { name: 'Copy Ctrl+C', exact: true }).click()
+      await expect
+        .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+        .toContain(edited)
+    })
   })
-  await withEditor(slides, 'slides', async (_app, page) => {
-    await expect.poll(() => slideText(page)).toContain(original)
-    await page
-      .locator('.stage-wrap')
-      .first()
-      .click({ position: { x: 5, y: 5 } })
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.slide-text-editor')).toBeVisible()
-    await page.keyboard.insertText(edited)
-    await page.keyboard.press('Escape')
-    await page.evaluate(() => window.slidesApi.save())
-    await expect.poll(() => tool('slides_read', { file: slides, full: true })).toContain(edited)
-  })
-  await withEditor(slides, 'slides', async (_app, page) => {
-    await expect.poll(() => slideText(page)).toContain(edited)
-  })
-  console.log('PPTX edited, saved, read from disk with MCP and reopened in the installed editor')
 
-  const pdf = join(scratch, 'release.pdf')
-  await tool('create_pdf', { from: doc, out: pdf })
-  const bytes = await readFile(pdf)
-  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-')
-  assert(
-    (await tool('pdf_read', { file: pdf })).includes(edited),
-    'PDF text did not match saved DOCX',
-  )
-  console.log('Exported PDF from the saved DOCX and verified its text with installed MCP')
+  await check('PPTX edit, save, MCP readback and reopen', async () => {
+    await tool('create_pptx', {
+      out: slides,
+      ops: [
+        {
+          op: 'addElement',
+          target: { slide: 0 },
+          kind: 'textbox',
+          offset: { x: 914400, y: 914400, cx: 3657600, cy: 914400 },
+          paragraphs: [{ runs: [{ text: original }] }],
+        },
+      ],
+    })
+    await withEditor(slides, 'slides', async (_app, page) => {
+      await expect.poll(() => slideText(page)).toContain(original)
+      await page
+        .locator('.stage-wrap')
+        .first()
+        .click({ position: { x: 5, y: 5 } })
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.slide-text-editor')).toBeVisible()
+      await page.keyboard.insertText(edited)
+      await page.keyboard.press('Escape')
+      await expect.poll(() => slideText(page)).toContain(edited)
+      await page.evaluate(() => window.slidesApi.save())
+      await expect.poll(() => tool('slides_read', { file: slides, full: true })).toContain(edited)
+    })
+    await withEditor(slides, 'slides', async (_app, page) => {
+      await expect.poll(() => slideText(page)).toContain(edited)
+    })
+  })
+
+  await check('PDF export and MCP text readback', async () => {
+    const pdf = join(scratch, 'release.pdf')
+    await tool('create_pdf', { from: doc, out: pdf })
+    const bytes = await readFile(pdf)
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-')
+    assert(
+      (await tool('pdf_read', { file: pdf })).includes(edited),
+      'PDF text did not match saved DOCX',
+    )
+  })
+  if (failures.length) throw new AggregateError(failures, 'Windows release acceptance failed')
 } finally {
   mcp.stdin.end()
   const force = setTimeout(() => mcp.kill(), 5_000)
