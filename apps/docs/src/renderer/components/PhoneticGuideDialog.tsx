@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { RUBY_ALIGNS, type RubyAlign } from '@genoffice/docx-engine'
 import { RUBY_BASE_MAX, type RubyEdit, type RubyReading } from '../editor/phonetic-guide'
 import { cssAnnotationFontFamily } from '../text-layout/font-rules/css-chains'
@@ -22,11 +22,16 @@ export function PhoneticGuideDialog({
   rt,
   align,
   reading: set,
+  previewBaseStyle,
+  previewZoom,
   onApply,
   onClose,
 }: {
   /** how the reading is set now, or would be on new text */
   reading: RubyReading
+  /** The actual rendered base typography and the document canvas zoom. */
+  previewBaseStyle: CSSProperties
+  previewZoom: number
   base: string
   /** the reading the text already has; empty when it has none */
   rt: string
@@ -194,9 +199,13 @@ export function PhoneticGuideDialog({
         </div>
         <div
           className="phonetic-guide-preview"
-          style={{ paddingTop: 'calc(8px + ' + offsetPt + 'pt)' }}
+          style={{ paddingTop: `calc(8px + ${offsetPt * previewZoom}pt)` }}
         >
-          <ruby className="doc-ruby" data-ruby-align={placement || undefined}>
+          <ruby
+            className="doc-ruby"
+            data-ruby-align={placement || undefined}
+            style={{ ...previewBaseStyle, zoom: previewZoom }}
+          >
             {placement === 'right' ? <span className="doc-ruby-base">{baseText}</span> : baseText}
             <rt
               style={{

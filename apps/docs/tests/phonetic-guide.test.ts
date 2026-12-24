@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { previewReadings } from '../src/renderer/components/PreviewGuides'
 import { Editor } from '@tiptap/core'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { PhoneticGuideDialog } from '../src/renderer/components/PhoneticGuideDialog'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { applyRevisions, collectRevisions } from '../src/renderer/editor/revisions'
 import { buildReviewEntries } from '../src/renderer/editor/revision-filters'
@@ -13,6 +16,8 @@ import {
   noteRubyTarget,
   applyRuby,
   rubyTargetOf,
+  rubyPreviewBaseStyle,
+  rubyPreviewStyleAt,
 } from '../src/renderer/editor/phonetic-guide'
 
 describe('phonetic guide', () => {
@@ -68,6 +73,66 @@ describe('phonetic guide', () => {
     expect(rubyTargetOf(editor.state)).toBeNull()
     editor.commands.setTextSelection({ from: 5, to: 16 })
     expect(rubyTargetOf(editor.state)).toBeNull()
+  })
+
+  it('previews the actual 13pt base and 6.5pt reading at the page zoom', () => {
+    editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'docParagraph',
+          content: [
+            {
+              type: 'text',
+              text: '卡美洛王国',
+              marks: [{ type: 'docTextStyle', attrs: { sizeHalfPoints: 26, fontAscii: 'Arial' } }],
+            },
+          ],
+        },
+      ],
+    })
+    editor.commands.setTextSelection({ from: 1, to: 6 })
+    const target = rubyTargetOf(editor.state)!
+    // jsdom does not resolve inherited font-size through the East Asian span.
+    // Mirror Chromium's computed value on that span for the preview capture.
+    const face = editor.view.dom.querySelector<HTMLElement>('.doc-east-asian-font')!
+    face.style.fontSize = '13pt'
+    const previewBaseStyle = rubyPreviewStyleAt(editor, target.from)
+    expect(previewBaseStyle.fontSize).toBe('13pt')
+    const reading = { sizePt: 6.5, font: '宋体', offsetPt: 2 }
+    const text = 'Kingdom of Camelot'
+    const preview = document.createElement('div')
+    preview.innerHTML = renderToStaticMarkup(
+      createElement(PhoneticGuideDialog, {
+        base: target.base,
+        rt: text,
+        align: 'center',
+        reading,
+        previewBaseStyle,
+        previewZoom: 1.5,
+        onApply: () => undefined,
+        onClose: () => undefined,
+      }),
+    )
+    const ruby = preview.querySelector('ruby')!
+    const rt = ruby.querySelector('rt')!
+    expect(ruby.style.fontSize).toBe('13pt')
+    expect(ruby.style.zoom).toBe('1.5')
+    expect(rt.style.fontSize).toBe('6.5pt')
+    expect(rt.style.bottom).toBe('2pt')
+    applyRuby(editor, target, { rt: text, reading }, 'zh-CN')
+    const pageRuby = editor.view.dom.querySelector('ruby')!
+    expect(pageRuby.closest('[data-doc-style]')?.getAttribute('style')).toContain('font-size: 13pt')
+    expect(pageRuby.querySelector('rt')!.style.fontSize).toBe(rt.style.fontSize)
+    expect(pageRuby.querySelector('rt')!.style.bottom).toBe(rt.style.bottom)
+  })
+
+  it('uses the note base rather than the reading font for a right-aligned guide', () => {
+    const ruby = document.createElement('ruby')
+    ruby.className = 'doc-ruby'
+    ruby.innerHTML =
+      '<span class="doc-ruby-base" style="font-size:11pt">湖</span><rt style="font-size:5pt">lake</rt>'
+    expect(rubyPreviewBaseStyle(ruby).fontSize).toBe('11pt')
   })
 
   it('puts the reading on the text and keeps its formatting', () => {

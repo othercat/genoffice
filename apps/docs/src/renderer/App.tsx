@@ -652,6 +652,8 @@ import {
   applyNoteRuby,
   applyRuby,
   noteRubyTarget,
+  rubyPreviewBaseStyle,
+  rubyPreviewStyleAt,
   rubyTargetOf,
   type RubyTarget,
 } from './editor/phonetic-guide'
@@ -2177,6 +2179,7 @@ export function App() {
   const [phoneticGuide, setPhoneticGuide] = useState<
     | (({ editor: Editor } | { kind: NoteKind; noteId: string; run: NoteRun }) & {
         target: RubyTarget
+        previewBaseStyle: CSSProperties
       })
     | null
   >(null)
@@ -9375,7 +9378,12 @@ export function App() {
     },
     openPhoneticGuide: (target) => {
       const ruby = rubyTargetOf(target.state)
-      if (ruby) setPhoneticGuide({ editor: target, target: ruby })
+      if (ruby)
+        setPhoneticGuide({
+          editor: target,
+          target: ruby,
+          previewBaseStyle: rubyPreviewStyleAt(target, ruby.from),
+        })
       else setStatus(t('ribbonPgSelect'))
     },
     openEqLayout: (target, kind) => {
@@ -10307,7 +10315,13 @@ export function App() {
       const run = paras?.[Number(ruby.dataset.notePara)]?.[Number(ruby.dataset.noteRun)]
       const target = run && noteRubyTarget(run)
       if (!run || !target) return
-      setPhoneticGuide({ kind, noteId: row.dataset.noteId, run, target })
+      setPhoneticGuide({
+        kind,
+        noteId: row.dataset.noteId,
+        run,
+        target,
+        previewBaseStyle: rubyPreviewBaseStyle(ruby),
+      })
     } else {
       if (!ruby.parentNode || !editor.view.dom.contains(ruby)) return
       const pos = editor.view.posAtDOM(
@@ -10318,7 +10332,7 @@ export function App() {
       editor.commands.setNodeSelection(pos)
       const target = rubyTargetOf(editor.state)
       if (!target) return
-      setPhoneticGuide({ editor, target })
+      setPhoneticGuide({ editor, target, previewBaseStyle: rubyPreviewBaseStyle(ruby) })
     }
     e.preventDefault()
     e.stopPropagation()
@@ -13367,6 +13381,8 @@ export function App() {
           rt={phoneticGuide.target.rt}
           align={phoneticGuide.target.align}
           reading={phoneticGuide.target.reading}
+          previewBaseStyle={phoneticGuide.previewBaseStyle}
+          previewZoom={zoom / 100}
           onApply={namedApply('ribbonPhoneticGuide', (edit) => {
             if ('run' in phoneticGuide) {
               const { kind, noteId, run } = phoneticGuide
