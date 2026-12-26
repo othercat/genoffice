@@ -14,7 +14,7 @@ import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
 
 const VIDEO_DIR = 'docs-word-keys-windows-draft'
 const IS_MAC = process.platform === 'darwin'
-const SKIP = 'these chords are Word for Mac’s; other platforms keep their own'
+const SKIP = 'mac-docs: these chords are Word for Mac’s; other platforms keep their own'
 
 const styled = (style: string, text: string) =>
   `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
@@ -210,7 +210,7 @@ const clickMenu = (app: ElectronApplication, menu: string, label: string) =>
 const menuItem = async (app: ElectronApplication, menu: string, label: string) =>
   (await menuItems(app, menu)).find((item) => item.label === label)
 
-test('Cmd+F9 inserts field braces whose code is typed in place, updated by F9 and saved as a field', async () => {
+test('Cmd+F9 inserts field braces whose code is typed in place, updated by F9 and saved as a field @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()
@@ -267,7 +267,7 @@ test('Cmd+F9 inserts field braces whose code is typed in place, updated by F9 an
   }
 })
 
-test('Page Up and Page Down move the caret by a screen, and the window, section and Browse chords go where Word goes', async () => {
+test('Page Up and Page Down move the caret by a screen, and the window, section and Browse chords go where Word goes @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(240_000)
   const userDataDir = userData()
@@ -375,7 +375,7 @@ test('Page Up and Page Down move the caret by a screen, and the window, section 
   }
 })
 
-test('Outline view shows levels from the keyboard, and the keypad keys do what Word gives them', async () => {
+test('Outline view shows levels from the keyboard, and the keypad keys do what Word gives them @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()
@@ -439,7 +439,7 @@ test('Outline view shows levels from the keyboard, and the keypad keys do what W
   }
 })
 
-test('Show Level hides a heading deeper than the level where the document skips levels', async () => {
+test('Show Level hides a heading deeper than the level where the document skips levels @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()

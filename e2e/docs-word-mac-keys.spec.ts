@@ -15,7 +15,7 @@ import { docxWith, para } from './docs-objects-fixture'
 
 const VIDEO_DIR = 'docs-word-mac-keys'
 const IS_MAC = process.platform === 'darwin'
-const SKIP = 'these chords are Word for Mac’s; other platforms keep their own'
+const SKIP = 'mac-docs: these chords are Word for Mac’s; other platforms keep their own'
 
 const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
 const TABLE =
@@ -191,7 +191,7 @@ async function close(launched: LaunchedApp, ...dirs: string[]) {
 
 const indentOf = async (page: Page) => Number((await snap(page)).para.indentLeft ?? 0)
 
-test('the chords Word for Mac uses differently do what Word does', async () => {
+test('the chords Word for Mac uses differently do what Word does @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(240_000)
   const userDataDir = userData()
@@ -311,7 +311,7 @@ test('the chords Word for Mac uses differently do what Word does', async () => {
   }
 })
 
-test('the Word for Mac chords Docs lacked work on a document', async () => {
+test('the Word for Mac chords Docs lacked work on a document @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(300_000)
   const userDataDir = userData()
@@ -590,7 +590,7 @@ test('the Word for Mac chords Docs lacked work on a document', async () => {
   }
 })
 
-test('a Customize Keyboard assignment wins over a Word for Mac chord', async () => {
+test('a Customize Keyboard assignment wins over a Word for Mac chord @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()

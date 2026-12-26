@@ -120,8 +120,8 @@ async function openLinks(app: ElectronApplication, page: Page) {
   return dialog
 }
 
-test('a page code typed between field braces in a header is the live page number', async () => {
-  test.skip(!IS_MAC, 'Cmd+F9 is a chord of Word for Mac; other platforms keep their own')
+test('a page code typed between field braces in a header is the live page number @mac-docs', async () => {
+  test.skip(!IS_MAC, 'mac-docs: Cmd+F9 is a chord of Word for Mac; other platforms keep their own')
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-header-braces-')))
   const docPath = join(dir, 'header.docx')

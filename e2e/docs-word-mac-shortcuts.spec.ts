@@ -110,8 +110,8 @@ function tempDoc(body: Buffer): { dir: string; docPath: string } {
   return { dir, docPath }
 }
 
-test('each Word for Mac menu shortcut shows on its item and runs from the keyboard', async () => {
-  test.skip(!IS_MAC, 'these chords are Word for Mac’s; other platforms keep their own')
+test('each Word for Mac menu shortcut shows on its item and runs from the keyboard @mac-docs', async () => {
+  test.skip(!IS_MAC, 'mac-docs: these chords are Word for Mac’s; other platforms keep their own')
   test.setTimeout(240_000)
   const { dir, docPath } = tempDoc(await docxWith(BODY))
   const { launched, page } = await openDoc(docPath)
@@ -232,8 +232,8 @@ test('each Word for Mac menu shortcut shows on its item and runs from the keyboa
   }
 })
 
-test('a chord the user gave to another command wins over the Word default', async () => {
-  test.skip(!IS_MAC, 'these chords are Word for Mac’s; other platforms keep their own')
+test('a chord the user gave to another command wins over the Word default @mac-docs', async () => {
+  test.skip(!IS_MAC, 'mac-docs: these chords are Word for Mac’s; other platforms keep their own')
   test.setTimeout(180_000)
   const { dir, docPath } = tempDoc(await docxWith(BODY))
   const userDataDir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-')))

@@ -1,4 +1,10 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, type ReporterDescription } from '@playwright/test'
+
+const reporters: ReporterDescription[] = [
+  ['list'],
+  ['html', { outputFolder: './playwright-report', open: 'never' }],
+]
+if (process.env.GENOFFICE_E2E_COVERAGE) reporters.push(['../tools/e2e-coverage.mjs'])
 
 /**
  * E2E config for the GenOffice Electron shell.
@@ -18,5 +24,5 @@ export default defineConfig({
   // suite skips elsewhere), and {arg} already carries the corpus doc name
   snapshotPathTemplate: '{testDir}/visual-baselines/{arg}{ext}',
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { outputFolder: './playwright-report', open: 'never' }]],
+  reporter: reporters,
 })

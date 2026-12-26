@@ -15,7 +15,7 @@ import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
 
 const VIDEO_DIR = 'docs-word-keys-commands'
 const IS_MAC = process.platform === 'darwin'
-const SKIP = 'these chords are Word for Mac’s; other platforms keep their own'
+const SKIP = 'mac-docs: these chords are Word for Mac’s; other platforms keep their own'
 
 const field = (instr: string, result: string, attrs = '') =>
   `<w:r><w:fldChar w:fldCharType="begin"${attrs}/></w:r>` +
@@ -209,7 +209,7 @@ const documentXml = async (docPath: string) =>
 
 const fieldTexts = async (page: Page) => (await snap(page)).fields.map((f) => f.text)
 
-test('F8 extends the selection by unit, by arrow, by character and by click until Escape', async () => {
+test('F8 extends the selection by unit, by arrow, by character and by click until Escape @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()
@@ -299,7 +299,7 @@ test('F8 extends the selection by unit, by arrow, by character and by click unti
   }
 })
 
-test('fields lock, unlock and unlink from the keyboard, and a locked field keeps its result through an update, a save and a reopen', async () => {
+test('fields lock, unlock and unlink from the keyboard, and a locked field keeps its result through an update, a save and a reopen @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(300_000)
   const userDataDir = userData()
@@ -400,7 +400,7 @@ test('fields lock, unlock and unlink from the keyboard, and a locked field keeps
   }
 })
 
-test('headings promote and demote, table keys reach the ends of the row and column, the Spike collects and Go Back returns', async () => {
+test('headings promote and demote, table keys reach the ends of the row and column, the Spike collects and Go Back returns @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(300_000)
   const userDataDir = userData()
@@ -541,7 +541,7 @@ test('headings promote and demote, table keys reach the ends of the row and colu
   }
 })
 
-test('a Customize Keyboard assignment takes a chord from the new commands', async () => {
+test('a Customize Keyboard assignment takes a chord from the new commands @mac-docs', async () => {
   test.skip(!IS_MAC, SKIP)
   test.setTimeout(180_000)
   const userDataDir = userData()

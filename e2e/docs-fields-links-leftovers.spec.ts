@@ -323,8 +323,11 @@ const selection = (page: Page) =>
     return { from: selection.from, node: selection.node?.type.name ?? null }
   })
 
-test('Lock, Unlock and Unlink Fields act on a table of contents and on the page field of a footer', async () => {
-  test.skip(!IS_MAC, 'the field chords are Word for Mac’s; other platforms keep their own')
+test('Lock, Unlock and Unlink Fields act on a table of contents and on the page field of a footer @mac-docs', async () => {
+  test.skip(
+    !IS_MAC,
+    'mac-docs: the field chords are Word for Mac’s; other platforms keep their own',
+  )
   test.setTimeout(360_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-field-tables-')))
   const docPath = join(dir, 'report.docx')

@@ -402,10 +402,10 @@ async function mathBoxPt(page: Page, docxIndex: number, nth: number): Promise<nu
   )
 }
 
-test.describe('executable Word truths (rendered)', () => {
+test.describe('executable Word truths (rendered)', { tag: '@mac-docs' }, () => {
   test.skip(
     process.platform !== 'darwin',
-    'line geometry is probed against the macOS font set; run on macOS',
+    'mac-docs: line geometry is probed against the macOS font set; run on macOS',
   )
 
   for (const t of truths) {
