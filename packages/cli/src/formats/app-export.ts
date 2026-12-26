@@ -31,6 +31,7 @@ export interface AppExportResult {
 
 const DEFAULT_TIMEOUT_MS = 180_000
 const STDIO_DRAIN_MS = 500
+const QUIT_GRACE_MS = 2000
 
 /** Previews do not share Chromium's disk cache with the GUI or another call.
  * Only a dead renderer or a crashed child warrants a single software retry.
@@ -122,6 +123,7 @@ export async function exportViaApp(
   const child = spawn(launch.command, args, { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] })
   const { code, signal, stdout, stderr, timedOut } = await waitFor(
     child,
+    outputPath,
     opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     opts.killGraceMs ?? 2000,
   )
@@ -209,6 +211,7 @@ export function parseEnvelope(stdout: string): HeadlessEnvelope | null {
 
 function waitFor(
   child: ChildProcess,
+  outputPath: string,
   timeoutMs: number,
   killGraceMs: number,
 ): Promise<{
@@ -223,12 +226,13 @@ function waitFor(
     let stderr = ''
     let settled = false
     let timedOut = false
-    child.stdout?.on('data', (d) => (stdout += String(d)))
+    let quitTimer: ReturnType<typeof setTimeout> | undefined
     child.stderr?.on('data', (d) => (stderr += String(d)))
     const finish = (code: number | null, signal: NodeJS.Signals | null = null) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      clearTimeout(quitTimer)
       child.stdout?.destroy()
       child.stderr?.destroy()
       resolve({ code, signal, stdout, stderr, timedOut })
@@ -236,7 +240,8 @@ function waitFor(
     // On timeout: ask Electron to quit (it tears its children down), give it
     // a grace period, then kill; only report once the process is gone, so the
     // CLI never exits with a hung export still running.
-    const timer = setTimeout(() => {
+    const terminate = () => {
+      if (timedOut || settled) return
       timedOut = true
       child.kill('SIGTERM')
       setTimeout(() => {
@@ -244,7 +249,17 @@ function waitFor(
         child.kill('SIGKILL')
         setTimeout(() => finish(null), 1000)
       }, killGraceMs)
-    }, timeoutMs)
+    }
+    const timer = setTimeout(terminate, timeoutMs)
+    // Electron can hang in app.exit() after flushing a completed export. Keep
+    // the full conversion deadline until the exact output has been confirmed.
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk
+      if (quitTimer || !chunk.includes('\n')) return
+      const result = parseEnvelope(stdout.slice(0, stdout.lastIndexOf('\n')))
+      if (result?.status === 'ok' && result.output_path === outputPath && existsSync(outputPath))
+        quitTimer = setTimeout(terminate, QUIT_GRACE_MS)
+    })
     child.once('error', (err) => {
       stderr += `\n${err.message}`
       finish(null)
@@ -253,6 +268,10 @@ function waitFor(
     // `close` waits for every stdio handle to reach EOF, and Electron's renderer
     // and GPU helpers can hold the inherited pipes open after the main process
     // has printed the envelope and exited; settle shortly after `exit` instead.
-    child.once('exit', (code, signal) => setTimeout(() => finish(code, signal), STDIO_DRAIN_MS))
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer)
+      clearTimeout(quitTimer)
+      setTimeout(() => finish(code, signal), STDIO_DRAIN_MS)
+    })
   })
 }

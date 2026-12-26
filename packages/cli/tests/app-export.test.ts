@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { exportPreviewPdf, exportViaApp, parseEnvelope } from '../src/formats/app-export'
 import { appLaunch } from '../src/resources'
 import { CliError } from '../src/result'
@@ -259,6 +259,34 @@ describe('exportViaApp', () => {
     })
     expect(r.outputPath).toBe(out)
     expect(signals).toEqual(['SIGTERM'])
+  })
+
+  it('bounds shutdown only after a complete success line for the written output', async () => {
+    const dir = tempDir()
+    const out = join(dir, '注音.pdf')
+    const missing = join(dir, 'missing.pdf')
+    const line = JSON.stringify({ status: 'ok', output_path: out }) + '\n'
+    vi.useFakeTimers()
+    try {
+      for (const [stdout, writeOutput, complete] of [
+        [line, true, true],
+        [line.trimEnd(), true, false],
+        [line.replace('注音', 'other'), true, false],
+        [line.replace('注音', 'missing'), false, false],
+      ] as const) {
+        signals.length = 0
+        const task = exportViaApp('/tmp/a.docx', 'pdf', writeOutput ? out : missing, {
+          env,
+          spawn: fakeSpawn({ stdout, writeOutput, hang: true }, []),
+        }).catch((error) => error)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(signals).toEqual(complete ? ['SIGTERM'] : [])
+        await vi.runAllTimersAsync()
+        if (complete) expect(await task).toMatchObject({ outputPath: out })
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('launches the checkout through the real Electron binary, not the npm shim', () => {
