@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { _electron as electron, expect } from '@playwright/test'
+import { checkProtectedWorkbook } from './smoke-protected-workbook.mjs'
 
 const executable = resolve(process.argv[2])
 const version = process.argv[3]
@@ -190,6 +191,10 @@ try {
       await expect(page.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
     })
   })
+
+  await check('Encrypted XLSX metadata, range, sparse paging and checks via installed MCP', () =>
+    checkProtectedWorkbook(scratch, tool),
+  )
 
   await check('PPTX edit, save, MCP readback and reopen', async () => {
     await tool('create_pptx', {
