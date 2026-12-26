@@ -408,6 +408,67 @@ test('Drop Cap takes a font and a distance from the text, Phonetic Guide a font,
   }
 })
 
+test('Phonetic Guide preview matches base and reading sizes on the zoomed page', async () => {
+  test.setTimeout(120_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-phonetic-preview-')))
+  const docPath = join(dir, 'ruby-preview.docx')
+  const base = '卡美洛王国'
+  const reading = 'Kingdom of Camelot'
+  writeFileSync(
+    docPath,
+    await docxWith(
+      `<w:p><w:r><w:rPr><w:sz w:val="26"/></w:rPr><w:t>${base}</w:t></w:r></w:p>` + SECT_PR,
+    ),
+  )
+  const launched = await launchShell({
+    onboardingSeen: true,
+    videoDir: VIDEO_DIR,
+    openFile: docPath,
+  })
+  const { app } = launched
+  try {
+    const page = await waitForPageWithUrl(app, '://docs/')
+    const dialog = page.locator('.phonetic-guide-dialog')
+    const preview = dialog.locator('.phonetic-guide-preview ruby')
+    const guide = page.locator('.doc-page ruby.doc-ruby')
+    const sizes = (ruby: Locator) =>
+      ruby.evaluate((el) => {
+        const renderedSize = (node: Element) =>
+          parseFloat(getComputedStyle(node).fontSize) * node.currentCSSZoom
+        return [renderedSize(el), renderedSize(el.querySelector('rt')!)]
+      })
+
+    await selectText(page, base)
+    await clickMenu(app, ['Format', 'Asian Layout', 'Phonetic Guide…'])
+    await dialog.getByLabel('Ruby text', { exact: true }).fill(reading)
+    await dialog.locator('input[name="size"]').fill('6.5')
+    await dialog.locator('input[name="offset"]').fill('2')
+    const preview100 = await sizes(preview)
+    await dialog.locator('button.primary').click()
+    await expect(guide.locator('rt')).toHaveText(reading)
+    const page100 = await sizes(guide)
+    expect(preview100[0]).toBeCloseTo(page100[0], 2)
+    expect(preview100[1]).toBeCloseTo(page100[1], 2)
+    expect(page100[0] / page100[1]).toBeCloseTo(2, 2)
+
+    await page.locator('.zoom-value').click()
+    await page.locator('.zoom-dialog input[type="number"]').fill('150')
+    await page.locator('.zoom-dialog button[type="submit"]').click()
+    await expect(page.locator('.zoom-value')).toHaveText('150%')
+    const page150 = await sizes(guide)
+    expect(page150[0] / page100[0]).toBeCloseTo(1.5, 2)
+    await guide.click()
+    await clickMenu(app, ['Format', 'Asian Layout', 'Phonetic Guide…'])
+    const preview150 = await sizes(preview)
+    expect(preview150[0]).toBeCloseTo(page150[0], 2)
+    expect(preview150[1]).toBeCloseTo(page150[1], 2)
+    await page.keyboard.press('Escape')
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the Styles pane modifies the current style; Hyphenation shows the zone of the document', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-small-dialogs-')))

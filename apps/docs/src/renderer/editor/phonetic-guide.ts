@@ -5,6 +5,7 @@ import {
   type RubyReading,
 } from './ruby-reading'
 export { rubyReadingOf, type RubyReading } from './ruby-reading'
+import type { CSSProperties } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
@@ -48,6 +49,35 @@ export function rubyReadingCss(xml: string, reading: string): string {
   ]
     .filter(Boolean)
     .join(';')
+}
+
+/** Capture the rendered base typography, including inherited paragraph styles.
+ * The dialog sits outside the document's zoomed canvas, so its caller supplies
+ * the page zoom separately. The preview must not substitute a UI font or size.
+ */
+export function rubyPreviewBaseStyle(node: Node | null): CSSProperties {
+  const element = node?.nodeType === 1 ? (node as Element) : node?.parentElement
+  if (!element) return { fontSize: `${DEFAULT_BASE_HALF_POINTS / 2}pt` }
+  const base = element.matches('ruby.doc-ruby')
+    ? (element.querySelector('.doc-ruby-base') ?? element)
+    : element
+  const style = getComputedStyle(base)
+  return {
+    fontSize: style.fontSize || `${DEFAULT_BASE_HALF_POINTS / 2}pt`,
+    fontFamily: style.fontFamily,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    letterSpacing: style.letterSpacing,
+  }
+}
+
+/** Resolve the first run (the same run whose marks applyRuby preserves). */
+export function rubyPreviewStyleAt(editor: Editor, from: number): CSSProperties {
+  const view = editor.view
+  const at = view.nodeDOM(from)
+  if (at) return rubyPreviewBaseStyle(at)
+  const { node, offset } = view.domAtPos(from, 1)
+  return rubyPreviewBaseStyle(node.nodeType === 1 ? (node.childNodes[offset] ?? node) : node)
 }
 
 /** Word's limit on the base text of one guide */
