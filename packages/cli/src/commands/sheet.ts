@@ -14,6 +14,7 @@ import {
   breakExternalLinks,
 } from '../formats/xlsx'
 import { checkWorkbook, SHEET_CHECKS } from '../formats/xlsx-check'
+import { withWorkbookInput } from '../formats/workbook-input'
 import { readSparse } from '../formats/xlsx-sparse'
 import { runWorkbookDsl, SUPPORTED_DSL_OPS, type DslOutcome } from '../formats/xlsx-dsl'
 import { hasGatewayPayloads, type GatewayPayloads } from '../formats/xlsx-gateway-ops'
@@ -45,6 +46,7 @@ export const sheetCommand: CommandDef = {
   summary: 'Read or edit an .xlsx with the same write path the app uses.',
   usage: 'sheet <read|apply|links|check> <file.xlsx> (--cells <file|-> | --ops <file|->) [options]',
   options: [
+    { name: 'password', value: 'pw', description: 'read/check: opening password for XLSX or XLSM' },
     { name: 'sheet', value: 'name', description: 'worksheet (default: the active one)' },
     { name: 'range', value: 'A1:D20', description: 'read: cell range (default: up to 500×100)' },
     {
@@ -117,13 +119,25 @@ export const sheetCommand: CommandDef = {
   ],
   async run(args, ctx) {
     const [verb, file] = args.positionals
+    if (verb !== 'read' && verb !== 'check' && args.flags.password !== undefined)
+      throw new CliError(
+        EXIT.usage,
+        '--password is only supported for sheet read and check',
+        undefined,
+        {
+          reason: 'invalid_argument',
+        },
+      )
     switch (verb) {
       case 'read':
-        return read(file, args, ctx)
+      case 'check': {
+        const path = resolveInput(file, ctx)
+        return withWorkbookInput(path, flagString(args, 'password'), (input) =>
+          verb === 'read' ? read(input, args, path) : check(input, path),
+        )
+      }
       case 'apply':
         return apply(file, args, ctx)
-      case 'check':
-        return check(file, ctx)
       case 'links':
         return links(file, args, ctx)
       default:
@@ -143,23 +157,17 @@ export const sheetCommand: CommandDef = {
 type Args = Parameters<CommandDef['run']>[0]
 
 /** Findings never fail the command: the exit code is 0 and the agent decides what to fix. */
-async function check(file: string | undefined, ctx: CommandContext): Promise<CommandResult> {
-  const path = resolveInput(file, ctx)
+async function check(path: string, original: string): Promise<CommandResult> {
   const { issues } = await checkWorkbook(readInput(path))
   return checkResult(
-    path,
+    original,
     issues,
     SHEET_CHECKS,
     'cached values are read from the file, nothing is recalculated; number_overflow widths are approximate (Calibri metrics)',
   )
 }
 
-async function read(
-  file: string | undefined,
-  args: Args,
-  ctx: CommandContext,
-): Promise<CommandResult> {
-  const path = resolveInput(file, ctx)
+async function read(path: string, args: Args, original: string): Promise<CommandResult> {
   const where = readWhere(flagString(args, 'where'))
   const stats = flagBool(args, 'stats')
   const pageSize = positiveInt(flagString(args, 'page-size'), '--page-size')
@@ -203,7 +211,7 @@ async function read(
     stats,
   })
   const filled = rows.filter((r) => r.some((v) => v !== null)).length
-  const head = `${basename(path)} · ${data.sheet}!${data.range}`
+  const head = `${basename(original)} · ${data.sheet}!${data.range}`
   const summary = data.stats
     ? `${head}: ${data.stats.nonEmpty} non-empty cells, ${data.stats.formulas} formulas, ${data.stats.errors} errors`
     : where

@@ -5,6 +5,7 @@ import { flagBool, flagString } from '../args'
 import { diagnoseContainer } from '../formats/diagnose'
 import { csvInfo } from '../formats/csv'
 import { pdfInfo } from '../formats/pdf'
+import { withWorkbookInput } from '../formats/workbook-input'
 import { workbookSummary } from '../formats/xlsx'
 import { extension, readInput, resolveInput } from '../fs'
 import { isZippedPpt } from '../limits'
@@ -18,7 +19,7 @@ export const infoCommand: CommandDef = {
   summary: 'Print metadata and a structure summary of a document.',
   usage: 'info <file> [--password <pw>] [--diagnose]',
   options: [
-    { name: 'password', value: 'pw', description: 'password for an encrypted PDF' },
+    { name: 'password', value: 'pw', description: 'opening password for PDF, XLSX or XLSM' },
     {
       name: 'diagnose',
       description:
@@ -53,6 +54,7 @@ async function describe(path: string, ext: string, password?: string): Promise<D
       return describePptx(path)
     case 'xlsx':
     case 'xlsm':
+      return withWorkbookInput(path, password, describeWorkbook)
     case 'xls':
     case 'xlsb':
     case 'ods':
@@ -127,11 +129,16 @@ async function describePptx(path: string): Promise<Description> {
   }
 }
 
-async function describeWorkbook(path: string): Promise<Description> {
+async function describeWorkbook(path: string, encrypted = false): Promise<Description> {
   const wb = await workbookSummary(path)
   return {
     headline: `${wb.sheets.length} sheets`,
-    fields: { sheets: wb.sheets, active_sheet: wb.activeSheet, defined_names: wb.definedNames },
+    fields: {
+      sheets: wb.sheets,
+      active_sheet: wb.activeSheet,
+      defined_names: wb.definedNames,
+      ...(encrypted ? { encrypted: true } : {}),
+    },
   }
 }
 

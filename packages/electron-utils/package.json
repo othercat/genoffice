@@ -11,6 +11,7 @@
     "./copy-file": "./src/copy-file.ts",
     "./disk-watch": "./src/disk-watch.ts",
     "./office-session": "./src/office-session.ts",
+    "./ooxml-encryption": "./src/ooxml-encryption.ts",
     "./office-probe": "./src/office-probe.ts",
     "./drop-open": "./src/drop-open.ts",
     "./font-catalog": "./src/font-catalog.ts",

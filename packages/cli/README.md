@@ -67,6 +67,12 @@ genoffice mcp install all   # register the stdio server with every coding agent 
 genoffice mcp list          # each agent's MCP config and whether genoffice is registered; `mcp uninstall <agent>` removes the entry
 ```
 
+For a password-protected XLSX or XLSM, pass the opening password as `password`
+on each MCP `info`, `sheet_read` or `sheet_check` call, including each sparse page.
+These read-only operations use a private temporary snapshot that is removed after
+the call. The original stays encrypted. CLI equivalents accept `--password`, but
+prefer MCP over stdio to keep passwords out of shell history and process arguments.
+
 For large or sparsely populated worksheets, use `sheet_read` with `sparse: true` or its CLI equivalent.
 
 ```sh

@@ -91,7 +91,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'info',
     command: 'info',
     readOnly: true,
-    description: 'Local document metadata, structure and counts, or container diagnostics.',
+    description: 'Document metadata, structure, counts or container diagnostics.',
     positionals: [{ key: 'file', description: 'path of the document' }],
     options: [
       'password',
@@ -298,9 +298,10 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Raw values, A1 formulas and features of the active or named sheet. Default grid 500x100. Use sparse for all stored cells in pages.',
-    positionals: [{ key: 'file', description: 'path of the .xlsx' }],
+      'Read values, A1 formulas and features (default 500x100). Use sparse to page through stored cells.',
+    positionals: [{ key: 'file', description: 'XLSX/XLSM path' }],
     options: [
+      'password',
       'sheet',
       'range',
       { key: 'cols', kind: 'string' },
@@ -310,7 +311,7 @@ export const TOOLS: ToolSpec[] = [
       { key: 'formats', description: 'Include grid styles and sizes' },
       {
         key: 'sparse',
-        description: 'xlsx/xlsm stored text + formulas, no recalc. With sheet, range or stats.',
+        description: 'Stored text and formulas, no recalc. Supports sheet, range and stats.',
       },
       { key: 'page-size', kind: 'integer', description: 'Sparse page size 1–50000 (default 2000)' },
       { key: 'cursor', description: 'nextCursor for the same sparse query' },
@@ -354,8 +355,9 @@ export const TOOLS: ToolSpec[] = [
     verb: 'check',
     readOnly: true,
     description:
-      'Consistency checks on an .xlsx: formula errors, formulas not evaluated, missing sheet references, broken defined names, chart references, number overflow; one finding per issue.',
-    positionals: [{ key: 'file', description: 'path of the .xlsx' }],
+      'Check formulas, cached results, sheet and chart references, defined names and numeric overflow. One finding per issue.',
+    positionals: [{ key: 'file', description: 'XLSX/XLSM path' }],
+    options: ['password'],
   },
   {
     name: 'slides_read',

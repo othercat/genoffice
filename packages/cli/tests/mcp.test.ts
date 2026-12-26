@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { encryptOoxml } from '@genoffice/electron-utils/ooxml-encryption'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -26,6 +27,9 @@ import {
   TOOLS,
 } from '../src/mcp/tools'
 import { tempDir, writeMinimalPdf } from './helpers'
+import { book } from './xlsx-helpers'
+import { xlsxSidecarPath } from '../src/resources'
+import { withWorkbookInput } from '../src/formats/workbook-input'
 
 const REPO = resolve(__dirname, '../../..')
 const DOCX = join(REPO, 'apps/docs/tests/pagination-corpus/docx/01-simple-english.docx')
@@ -160,6 +164,57 @@ describe('mcp server', () => {
     const text = content.find((c) => c.type === 'text')?.text ?? ''
     return { isError: r.isError === true, content, text, json: () => JSON.parse(text) }
   }
+
+  it('reads protected workbooks per call, without exposing passwords or changing the original', async () => {
+    const file = await book(tempDir(), [['One', 'Two']])
+    const password = '--sample pass'
+    const protectedBytes = encryptOoxml(readFileSync(file), password)
+    writeFileSync(file, protectedBytes)
+    const wrong = 'invalid example'
+    const bad = await call('sheet_read', { file, password: wrong, sparse: true })
+    expect(bad.json().error).toBe('invalid_argument')
+    expect(bad.text).not.toContain(wrong)
+    const first = await call('sheet_read', { file, password, sparse: true, page_size: 1 })
+    expect(first.text).not.toContain(password)
+    const { cells, nextCursor } = first.json().detail
+    expect(cells).toEqual([{ ref: 'A1', value: 'One' }])
+    expect(nextCursor).toBeTruthy()
+    const next = await call('sheet_read', { file, password, sparse: true, cursor: nextCursor })
+    expect(next.json().detail.cells).toEqual([{ ref: 'B1', value: 'Two' }])
+    expect((await call('sheet_check', { file, password })).isError).toBe(false)
+    expect((await call('sheet_read', { file })).json().error).toBe('missing_argument')
+    expect((await call('info', { file, diagnose: true })).json().detail.reason).toBe(
+      'encryption_markers',
+    )
+    expect(readFileSync(file).equals(protectedBytes)).toBe(true)
+
+    let snapshot = ''
+    await expect(
+      withWorkbookInput(file, password, async (path) => {
+        snapshot = path
+        expect(path).not.toBe(file)
+        expect(existsSync(path)).toBe(true)
+        throw new Error('reader failed')
+      }),
+    ).rejects.toThrow('reader failed')
+    expect(existsSync(snapshot)).toBe(false)
+  })
+
+  it.skipIf(!xlsxSidecarPath())(
+    'reads protected workbook metadata, cells and stats via the native engine',
+    async () => {
+      const file = await book(tempDir(), [['One', 2]])
+      const password = 'sample'
+      writeFileSync(file, encryptOoxml(readFileSync(file), password))
+      const info = await call('info', { file, password })
+      expect(info.json().detail).toMatchObject({ path: file, encrypted: true })
+      const result = await call('sheet_read', { file, password, range: 'A1:B1', formats: true })
+      expect(result.json().detail.rows).toEqual([['One', 2]])
+      expect(result.json().summary).toContain('book.xlsx')
+      const stats = await call('sheet_read', { file, password, stats: true })
+      expect(stats.json().detail.stats.nonEmpty).toBe(2)
+    },
+  )
 
   it('keeps the rendered files when the client opts out of inline images or requests high resolution', async () => {
     const file = writeMinimalPdf(join(dir, 'preview.pdf'))
