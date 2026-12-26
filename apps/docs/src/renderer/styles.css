@@ -17585,8 +17585,8 @@ tr > .page-gap-cut {
   overflow: auto;
   max-height: 32vh;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  align-items: safe flex-end;
+  justify-content: safe center;
   min-height: 64px;
   margin: 4px 0 12px;
   padding: 8px;

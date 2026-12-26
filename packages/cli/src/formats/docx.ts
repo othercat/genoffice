@@ -21,6 +21,7 @@ import {
   readDocxPartBase64,
   readSections,
   rubyAlignOf,
+  rubyReadingStyleOf,
   type RubyAlign,
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
@@ -585,8 +586,9 @@ export function closeDocument(doc: OpenDocument): void {
   doc.editor.destroy()
 }
 
-interface PhoneticGuide {
+export interface PhoneticGuide {
   base: string
+  baseSizePt: number | null
   reading: string
   font: string
   sizePt: number
@@ -599,8 +601,18 @@ function describeGuide(
   base: string,
   reading: string,
   xml: string,
+  runSize?: number,
 ): PhoneticGuide {
-  return { base, reading, ...doc.mods.phonetic.rubyReadingOf(xml), align: rubyAlignOf(xml) }
+  // The base run can be restyled independently of the guide's original hpsBaseText.
+  // A null size means that the document supplies neither value.
+  const size = runSize || rubyReadingStyleOf(xml).baseSizeHalfPoints
+  return {
+    base,
+    baseSizePt: size && size > 0 ? size / 2 : null,
+    reading,
+    ...doc.mods.phonetic.rubyReadingOf(xml, runSize),
+    align: rubyAlignOf(xml),
+  }
 }
 
 export interface BlockSummary {
@@ -672,6 +684,8 @@ export function describeDocument(
             String(child.attrs.base),
             String(child.attrs.rt),
             String(child.attrs.xml),
+            child.marks.find((m) => m.type.name === 'docTextStyle')?.attrs.sizeHalfPoints ??
+              undefined,
           ),
         )
       }
@@ -1441,7 +1455,9 @@ export function listNotes(doc: OpenDocument): NoteSummary[] {
       const blockIndex = a?.blockIndex ?? xmlBlock
       const phoneticGuides = n.richParas?.flatMap((para) =>
         para.flatMap((run) =>
-          run.ruby && !run.del ? [describeGuide(doc, run.text, run.ruby.rt, run.ruby.xml)] : [],
+          run.ruby && !run.del
+            ? [describeGuide(doc, run.text, run.ruby.rt, run.ruby.xml, run.sizeHalfPoints)]
+            : [],
         ),
       )
       return {
@@ -2263,20 +2279,19 @@ export async function docsCatalog(): Promise<{ catalog: OpCatalog; htmlRules: st
     if (!tool && op !== 'insert_image' && op !== 'set_properties' && !isGuideOp(op)) {
       throw new Error(`docs op catalog: no tool named ${op}`)
     }
-    const schema =
-      isGuideOp(op)
-        ? GUIDE_SCHEMAS[op]
-        : op === 'insert_image'
-          ? INSERT_IMAGE_SCHEMA
-          : op === 'set_properties'
-            ? SET_PROPERTIES_SCHEMA
-            : op === 'insert_picture'
-              ? insertPictureSchema(tool!.inputSchema as JsonSchema)
-              : op === 'set_watermark'
-                ? insertPictureSchema(tool!.inputSchema as JsonSchema, 'image')
-                : op === 'set_header_footer'
-                  ? headerFooterSchema(tool!.inputSchema as JsonSchema)
-                  : cliToolSchema(tool!.inputSchema as JsonSchema)
+    const schema = isGuideOp(op)
+      ? GUIDE_SCHEMAS[op]
+      : op === 'insert_image'
+        ? INSERT_IMAGE_SCHEMA
+        : op === 'set_properties'
+          ? SET_PROPERTIES_SCHEMA
+          : op === 'insert_picture'
+            ? insertPictureSchema(tool!.inputSchema as JsonSchema)
+            : op === 'set_watermark'
+              ? insertPictureSchema(tool!.inputSchema as JsonSchema, 'image')
+              : op === 'set_header_footer'
+                ? headerFooterSchema(tool!.inputSchema as JsonSchema)
+                : cliToolSchema(tool!.inputSchema as JsonSchema)
     return {
       op,
       group: 'content',

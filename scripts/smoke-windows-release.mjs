@@ -146,6 +146,31 @@ try {
     })
   })
 
+  await check('DOCX phonetic guide sizes via installed MCP', async () => {
+    const file = join(scratch, 'guide.docx')
+    const base = '月光'
+    await tool('create_docx', { out: file, markdown: base })
+    await tool('docs_apply', {
+      file,
+      ops: [
+        { op: 'setFont', target: { blockIndexes: [0] }, fontSize: 13 },
+        {
+          op: 'add_phonetic_guide',
+          blockIndex: 0,
+          base,
+          reading: 'yuè guāng',
+          sizePt: 6.5,
+          offsetPt: 2,
+        },
+      ],
+    })
+    const saved = JSON.parse(await tool('docs_read', { file }))
+    const guide = saved.detail.items[0].phoneticGuides[0]
+    assert.equal(guide.baseSizePt, 13)
+    assert.equal(guide.sizePt, 6.5)
+    assert.equal(guide.offsetPt, 2)
+  })
+
   await check('XLSX edit, save, MCP readback and reopen', async () => {
     await tool('create_xlsx', {
       out: sheet,

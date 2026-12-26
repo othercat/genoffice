@@ -438,6 +438,8 @@ test('Phonetic Guide preview matches base and reading sizes on the zoomed page',
         return [renderedSize(el), renderedSize(el.querySelector('rt')!)]
       })
 
+    await expect(page.locator('.doc-page p', { hasText: base }).first()).toBeVisible()
+    await expect(page.locator('.zoom-value')).toHaveText('100%')
     await selectText(page, base)
     await clickMenu(app, ['Format', 'Asian Layout', 'Phonetic Guide…'])
     await dialog.getByLabel('Ruby text', { exact: true }).fill(reading)
@@ -462,6 +464,17 @@ test('Phonetic Guide preview matches base and reading sizes on the zoomed page',
     const preview150 = await sizes(preview)
     expect(preview150[0]).toBeCloseTo(page150[0], 2)
     expect(preview150[1]).toBeCloseTo(page150[1], 2)
+    // A large reading must remain reachable from the start of the scroll area.
+    await dialog.locator('input[name="size"]').fill('60')
+    const bounds = await preview.evaluate((el) => {
+      const box = el.parentElement!
+      return {
+        overflow: box.scrollWidth > box.clientWidth,
+        left: el.getBoundingClientRect().left - box.getBoundingClientRect().left,
+      }
+    })
+    expect(bounds.overflow).toBe(true)
+    expect(bounds.left).toBeGreaterThanOrEqual(0)
     await page.keyboard.press('Escape')
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)

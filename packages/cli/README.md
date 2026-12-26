@@ -136,6 +136,15 @@ apply as for every other write.
 
 ## MCP server
 
+For DOCX phonetic guides, `docs_read` returns `baseSizePt` alongside the reading's
+`sizePt` and `offsetPt`. Set `notes: true` to include footnotes and endnotes.
+The base size comes from the text run or the guide's recorded base size and
+is `null` if neither is available. Use `render` with `phonetic_guides: true`
+and `scale: 2` to preview the page at two pixels per PDF point.
+`detail.phoneticGuides.items[].nominalPx` gives the scaled base, reading and
+offset in the output PNG. These are nominal font sizes in pixels. Actual glyph
+bounds depend on the font.
+
 `genoffice mcp` serves the same commands as Model Context Protocol tools on
 stdio, for clients that cannot run a shell or should not (Claude Desktop,
 Cursor, sandboxed agents). Nothing else is needed on the machine: the process

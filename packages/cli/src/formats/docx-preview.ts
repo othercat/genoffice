@@ -8,6 +8,7 @@ import {
   listRevisions,
   openDocument,
   saveDocument,
+  type PhoneticGuide,
 } from './docx'
 
 export const REVISION_VIEWS = ['markup', 'accepted', 'rejected'] as const
@@ -19,7 +20,12 @@ const brief = (s: string) => clipText(s, 120).text
 
 /** Use the same review operations as docs_apply on an isolated editor. Only
  * the export process sees its serialized copy. Never save over the source. */
-export async function docxPreview(bytes: Uint8Array, view: RevisionView, guides: boolean) {
+export async function docxPreview(
+  bytes: Uint8Array,
+  view: RevisionView,
+  guides: boolean,
+  scale = 1,
+) {
   const doc = await openDocument(bytes)
   try {
     const revisions = listRevisions(doc)
@@ -49,7 +55,12 @@ export async function docxPreview(bytes: Uint8Array, view: RevisionView, guides:
     // the same bytes as the renderer instead of the stale in-memory note.
     const visible = input ? await openDocument(input) : doc
     try {
-      const items: Array<{ reading: string; base: string; font: string; guideIndex: number }> = []
+      const items: Array<
+        PhoneticGuide & {
+          guideIndex: number
+          nominalPx: { base: number | null; reading: number; offset: number }
+        }
+      > = []
       let count = 0
       for (const block of [...describeDocument(visible, undefined, 1), ...listNotes(visible)]) {
         const target =
@@ -65,6 +76,11 @@ export async function docxPreview(bytes: Uint8Array, view: RevisionView, guides:
               base: brief(g.base),
               reading: brief(g.reading),
               font: brief(g.font),
+              nominalPx: {
+                base: g.baseSizePt === null ? null : g.baseSizePt * scale,
+                reading: g.sizePt * scale,
+                offset: g.offsetPt * scale,
+              },
             })
         })
       }
@@ -72,6 +88,7 @@ export async function docxPreview(bytes: Uint8Array, view: RevisionView, guides:
         input,
         phoneticGuides: {
           scope: 'document',
+          pixelsPerPoint: scale,
           count,
           items,
           changeCount: changes.size,

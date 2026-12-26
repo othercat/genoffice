@@ -31,7 +31,7 @@ export const renderCommand: CommandDef = {
     {
       name: 'phonetic-guides',
       description:
-        'docx: include document-wide readings and before/after changes in body, footnotes and endnotes (first 80 of each)',
+        'docx: readings, point sizes and nominalPx at scale across body and notes (first 80 guides and changes)',
     },
     {
       name: 'revision-view',
@@ -124,16 +124,17 @@ export const renderCommand: CommandDef = {
         undefined,
         { reason: 'invalid_argument' },
       )
+    const scale = parseScale(flagString(args, 'scale'))
     const preview =
       guides || view !== 'markup'
-        ? await docxPreview(readInput(path), view as RevisionView, guides)
+        ? await docxPreview(readInput(path), view as RevisionView, guides, scale)
         : undefined
     const stem = basename(path, extname(path)) + (view === 'markup' ? '' : '-' + view)
     const files = await renderToPngs(path, ctx, {
       stem,
       previewDocx: preview?.input,
       outDir,
-      scale: parseScale(flagString(args, 'scale')),
+      scale,
       only,
       range: { flag: 'page', oneBased: true },
       log: ctx.log,

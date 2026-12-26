@@ -467,6 +467,39 @@ describe('mcp server', () => {
     expect(after.json().detail.items[0].text).toContain('GENOFFICE')
   })
 
+  it('reports base and reading sizes separately and scales the preview without editing', async () => {
+    const file = join(dir, 'guide-sizes.docx')
+    const base = '月光'
+    const reading = 'yuè guāng'
+    const created = await call('create_docx', { out: file, markdown: base })
+    expect(created.isError, created.text).toBe(false)
+    const applied = await call('docs_apply', {
+      file,
+      ops: [
+        { op: 'setFont', target: { blockIndexes: [0] }, fontSize: 13 },
+        { op: 'add_phonetic_guide', blockIndex: 0, base, reading, sizePt: 6.5, offsetPt: 2 },
+      ],
+    })
+    expect(applied.isError, applied.text).toBe(false)
+    const bytes = readFileSync(file)
+    const expected = { base, reading, baseSizePt: 13, sizePt: 6.5, offsetPt: 2 }
+    const read = await call('docs_read', { file })
+    expect(read.json().detail.items[0].phoneticGuides).toMatchObject([expected])
+    for (const scale of [1, 1.5]) {
+      const preview = await docxPreview(bytes, 'markup', true, scale)
+      expect(preview.phoneticGuides).toMatchObject({
+        pixelsPerPoint: scale,
+        items: [
+          {
+            ...expected,
+            nominalPx: { base: 13 * scale, reading: 6.5 * scale, offset: 2 * scale },
+          },
+        ],
+      })
+    }
+    expect(readFileSync(file)).toEqual(bytes)
+  })
+
   it('round-trips phonetic guides on body text and both kinds of note with the same id', async () => {
     const file = join(dir, 'guides.docx')
     const text = '行人出行'
@@ -500,7 +533,9 @@ describe('mcp server', () => {
       ...targets.map((target) => ({ ...target, ...add })),
     ])
     for (const guides of await read())
-      expect(guides).toMatchObject([{ base: '行', reading: 'xing', sizePt: 7.5 }])
+      expect(guides).toMatchObject([
+        { base: '行', reading: 'xing', baseSizePt: expect.any(Number), sizePt: 7.5 },
+      ])
     await apply(
       targets.flatMap((target, i) => [
         { ...target, ...add, occurrence: 1, reading: 'first' },

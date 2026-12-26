@@ -211,7 +211,7 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Read .docx blocks with zero-based indexes, text and phoneticGuides. Use notes for footnotes and endnotes.',
+      'Read DOCX blocks (0-based), text and phoneticGuides (baseSizePt, sizePt, offsetPt). Use notes for footnotes and endnotes.',
     positionals: [{ key: 'file', description: 'path of the .docx' }],
     options: [
       'range',
@@ -503,7 +503,7 @@ export const TOOLS: ToolSpec[] = [
     readOnly: true,
     images: true,
     description:
-      'Render docx, xlsx, pptx, pdf, md or html to PNGs in a folder. Bounded previews attached. Use page or grid. DOCX supports phonetic_guides and revision_view.',
+      'Render docx, xlsx, pptx, pdf, md or html to PNGs with bounded previews. DOCX supports phonetic_guides and revision_view.',
     positionals: [{ key: 'file', description: 'path of the document' }],
     options: [
       { key: 'out', description: 'directory for the PNGs (required)', required: true },
