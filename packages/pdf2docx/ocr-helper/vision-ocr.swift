@@ -23,7 +23,8 @@ import Vision
 import CoreML
 
 let stdinData = FileHandle.standardInput.readDataToEndOfFile()
-let pageMode = CommandLine.arguments.dropFirst(2).first == "--page"
+let tileMode = CommandLine.arguments.dropFirst(2).first == "--tiles"
+let pageMode = tileMode || CommandLine.arguments.dropFirst(2).first == "--page"
 func decodePage(_ data: Data) -> CGImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
           let type = CGImageSourceGetType(source) as String?,
@@ -35,7 +36,7 @@ func decodePage(_ data: Data) -> CGImage? {
           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
               kCGImageSourceCreateThumbnailFromImageAlways: true,
               kCGImageSourceCreateThumbnailWithTransform: true,
-              kCGImageSourceThumbnailMaxPixelSize: 2400
+              kCGImageSourceThumbnailMaxPixelSize: tileMode ? 4200 : 2400
           ] as CFDictionary),
           let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
                               bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -79,6 +80,42 @@ if #available(macOS 13.0, *) {
 }
 if CommandLine.arguments.count > 1, !CommandLine.arguments[1].isEmpty {
     request.recognitionLanguages = CommandLine.arguments[1].split(separator: ",").map(String.init)
+}
+
+// Tile coordinates refer to the EXIF-normalized image, with top-left origin.
+if tileMode {
+    request.usesLanguageCorrection = false
+    var candidates: [[String: Any]] = []
+    let w = CGFloat(cg.width), h = CGFloat(cg.height)
+    for row in 0..<2 {
+        for col in 0..<2 {
+            let box = CGRect(x: CGFloat(col)*0.42*w, y: CGFloat(row)*0.42*h,
+                             width: 0.58*w, height: 0.58*h).integral
+                .intersection(CGRect(x: 0, y: 0, width: w, height: h))
+            guard let crop = cg.cropping(to: box) else { exit(2) }
+            for (index, direction) in [CGImagePropertyOrientation.up, .right, .down, .left].enumerated() {
+                do {
+                    try VNImageRequestHandler(cgImage: crop, orientation: direction, options: [:]).perform([request])
+                } catch { exit(3) }
+                for observation in request.results ?? [] {
+                    guard let hit = observation.topCandidates(1).first, !hit.string.isEmpty else { continue }
+                    let b = observation.boundingBox
+                    let x = b.minX, y = 1-b.maxY, a = b.width, d = b.height
+                    let local = [CGRect(x:x,y:y,width:a,height:d),
+                                 CGRect(x:y,y:1-x-a,width:d,height:a),
+                                 CGRect(x:1-x-a,y:1-y-d,width:a,height:d),
+                                 CGRect(x:1-y-d,y:x,width:d,height:a)][index]
+                    let bounds = [(box.minX+box.width*local.minX)/w, (box.minY+box.height*local.minY)/h,
+                                  (box.minX+box.width*local.maxX)/w, (box.minY+box.height*local.maxY)/h]
+                    candidates.append(["t":hit.string, "c":hit.confidence, "b":bounds.map { min(1,max(0,$0)) },
+                                       "tile":row*2+col+1, "rotation":index*90])
+                    if candidates.count > 4096 { exit(3) }
+                }
+            }
+        }
+    }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:["lines":candidates]))
+    exit(0)
 }
 
 let handler = VNImageRequestHandler(cgImage: cg, options: [:])

@@ -1,3 +1,4 @@
+import { metafileInventory, dibPng } from './metafile-inventory'
 import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
@@ -9,6 +10,7 @@ import { CliError, EXIT } from '../result'
 import { verifiedPart } from './docx-body'
 import { imageSize } from './image-size'
 
+type InspectMetafile = (kind: number, instance: number, body: Buffer) => void
 const maxImage = 16 * 1024 * 1024
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Unsupported image container')
@@ -16,7 +18,11 @@ function check(ok: unknown): asserts ok {
 
 // Only descend the OfficeArt drawing group and blip store. Never scan other
 // streams (including macros, OLE objects and document metadata) for signatures.
-export function officeArtImages(data: Buffer) {
+export function officeArtImages(
+  data: Buffer,
+  inventory?: Record<string, number>,
+  inspect?: InspectMetafile,
+) {
   const images: Buffer[] = []
   function walk(start: number, end: number, depth: number) {
     check(depth <= 4)
@@ -27,6 +33,20 @@ export function officeArtImages(data: Buffer) {
       const at = i + 8
       i = at + data.readUInt32LE(i + 4)
       check(i <= end)
+      if (inventory && kind >= 0xf01a && kind <= 0xf02a) {
+        if (kind === 0xf01a || kind === 0xf01b) inspect?.(kind, instance, data.subarray(at, i))
+        const label = new Map([
+          [0xf01a, 'emf'],
+          [0xf01b, 'wmf'],
+          [0xf01c, 'pict'],
+          [0xf01d, 'jpeg'],
+          [0xf01e, 'png'],
+          [0xf01f, 'dib'],
+          [0xf029, 'tiff'],
+          [0xf02a, 'jpeg'],
+        ]).get(kind)
+        if (label) inventory[label] = (inventory[label] ?? 0) + 1
+      }
       if (kind === 0xf000 || kind === 0xf001) walk(at, i, depth + 1)
       else if (kind === 0xf007) {
         check(at + 36 <= i)
@@ -44,7 +64,11 @@ export function officeArtImages(data: Buffer) {
   return images
 }
 
-export function workbookDrawings(book: Buffer) {
+export function workbookDrawings(
+  book: Buffer,
+  inventory?: Record<string, number>,
+  inspect?: InspectMetafile,
+) {
   const parts: Buffer[] = []
   let drawing = false
   for (let i = 0; i < book.length;) {
@@ -61,10 +85,10 @@ export function workbookDrawings(book: Buffer) {
     if (kind === 0x0a) break // end of workbook globals
     i += size
   }
-  return officeArtImages(Buffer.concat(parts))
+  return officeArtImages(Buffer.concat(parts), inventory, inspect)
 }
 
-function pageImage(path: string, page: number) {
+function pageImage(path: string, page: number, includeMetafiles: boolean) {
   const format = extname(path).slice(1).toLowerCase()
   check(statSync(path).size <= 32 * 1024 * 1024)
   const bytes = readFileSync(path)
@@ -81,6 +105,16 @@ function pageImage(path: string, page: number) {
     if (format === 'xls') {
       const book = c.stream('Workbook') ?? c.stream('Book')
       check(book)
+      if (includeMetafiles) {
+        const meta = metafileInventory()
+        images = workbookDrawings(Buffer.from(book), {}, meta.inspect)
+        const dib = meta.bitmaps[page - images.length - 1]
+        return {
+          format,
+          pages: images.length + meta.bitmaps.length,
+          image: dib ? dibPng(dib) : images[page - 1],
+        }
+      }
       images = workbookDrawings(Buffer.from(book))
     } else {
       const user = c.stream('Current User'),
@@ -113,25 +147,51 @@ function pageImage(path: string, page: number) {
   return { format, pages: media.length, image }
 }
 
-async function recognize(helper: string, image: Buffer) {
+async function recognize(helper: string, image: Buffer, tiles: boolean) {
   const output = await new Promise<string>((resolve, reject) => {
     const child = execFile(
       helper,
-      ['zh-Hans,en-US', '--page'],
-      { timeout: 30000, maxBuffer: 1024 * 1024 },
+      ['zh-Hans,en-US', tiles ? '--tiles' : '--page'],
+      { timeout: tiles ? 90000 : 30000, maxBuffer: 1024 * 1024 },
       (err, out) => (err ? reject(err) : resolve(out)),
     )
     child.stdin!.on('error', reject)
     child.stdin!.end(image)
   })
-  const data = JSON.parse(output) as { rotation: number; lines: { t: string; c: number }[] }
+  const data = JSON.parse(output) as {
+    rotation: number
+    lines: { t: string; c: number; b: number[]; tile: number; rotation: number }[]
+  }
+  if (tiles)
+    check(
+      data.lines.every(
+        (l) =>
+          Array.isArray(l.b) &&
+          l.b.length === 4 &&
+          l.b.every((x) => x >= 0 && x <= 1) &&
+          l.c >= 0 &&
+          l.c <= 1 &&
+          l.tile >= 1 &&
+          l.tile <= 4 &&
+          [0, 90, 180, 270].includes(l.rotation),
+      ),
+    )
   return {
     rotation: data.rotation,
-    lines: data.lines.map(({ t, c }) => ({ text: t, confidence: c })),
+    lines: data.lines.map(({ t, c, b, tile, rotation }) => ({
+      text: t,
+      confidence: c,
+      ...(tiles ? { bounds: b, tile, rotation } : {}),
+    })),
   }
 }
 
-export async function readOcrPage(path: string, value: string | true) {
+export async function readOcrPage(
+  path: string,
+  value: string | true,
+  tiles = false,
+  includeMetafiles = tiles,
+) {
   const helper = ocrHelperPath()
   if (process.platform !== 'darwin' || !helper)
     throw new CliError(EXIT.app, 'macOS Vision unavailable')
@@ -139,7 +199,7 @@ export async function readOcrPage(path: string, value: string | true) {
   if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(page))
     throw new CliError(EXIT.usage, 'Expected a positive OCR page')
   try {
-    const { format, pages, image } = pageImage(path, page)
+    const { format, pages, image } = pageImage(path, page, includeMetafiles)
     check(image && image.length <= maxImage)
     const dimensions = imageSize(image)
     check(
@@ -147,17 +207,19 @@ export async function readOcrPage(path: string, value: string | true) {
         dimensions.mime !== 'image/gif' &&
         dimensions.width * dimensions.height <= 40000000,
     )
-    const { rotation, lines } = await recognize(helper, image)
+    const { rotation, lines } = await recognize(helper, image, tiles)
     return {
       summary: 'Local Vision OCR (image order, not document layout)',
       detail: {
         format,
         page,
         pages,
-        rotation,
+        ...(tiles
+          ? { diagnostic: 'review_only', coordinates: 'normalized top-left xyxy' }
+          : { rotation }),
         nextPage: page < pages ? page + 1 : null,
         lines,
-        text: lines.map((l) => l.text).join('\n'),
+        text: tiles ? '' : lines.map((l) => l.text).join('\n'),
       },
     }
   } catch {

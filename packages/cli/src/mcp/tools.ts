@@ -219,6 +219,11 @@ export const TOOLS: ToolSpec[] = [
       ...(process.platform === 'darwin'
         ? [
             {
+              key: 'recover',
+              choices: ['zip', 'objects', 'tiles'],
+              description: 'Local read-only recovery; tiles needs ocr_page',
+            },
+            {
               key: 'ocr-page',
               kind: 'integer' as const,
               description: 'Offline OCR: embedded image or PNG/JPEG, 1-based',
@@ -673,6 +678,7 @@ export function toolShape(
     shape[p.key] = p.optional ? s.optional() : s
   }
   for (const p of tool.params) {
+    if (remote && p.key === 'recover') continue
     let description = p.description
     let required = p.required
     if (remote && p.key === 'out') {

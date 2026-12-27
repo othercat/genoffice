@@ -155,6 +155,25 @@ and scaled to fit 2400 pixels. Check `detail.lines` (text and confidence)
 before using `detail.text`, especially short results or rotated scans
 (`detail.rotation` in clockwise degrees). Empty lines mean no detection.
 
+Local macOS stdio also supports these read-only `docs_read` recovery modes.
+Keep the input unchanged. Never assume a complete document.
+
+- `recover: "zip"` reads linked PPTX slide runs or XLSX cell values (excluding
+  formulas). It verifies contiguous local records, sizes, CRC, XML and used
+  relationships. A missing directory or incomplete last payload is allowed.
+  If presentation metadata is absent, independent slides appear only in
+  `candidateText` in numeric part order. Membership and order are unknown.
+- `recover: "objects"` reports counts and uncovered categories for XLS,
+  XLSX and XLSM. It reads linked comments and drawing text or simple BIFF8
+  text objects. Empty output does not rule out graphical content.
+  Both modes accept `text_offset` and `text_limit` as below.
+- `recover: "tiles"` with `ocr_page` returns overlapping Vision candidates
+  at four rotations. Each line includes confidence, tile, clockwise rotation
+  and normalized [left, top, right, bottom] bounds on the upright source
+  before trial rotations. Review for noise and duplicates. The combined
+  text stays empty. For XLS, both OCR modes append supported raw 24-bit
+  WMF bitmaps after the usual raster images. No GDI commands are run.
+
 For read-only body extraction call `docs_read` with `text_only: true`. This
 selects Word 97–2003 DOC, RTF or DOCX by signature. It never changes conversion.
 Set `text_limit` (1–32768, default 8192) and pass back `detail.nextOffset`

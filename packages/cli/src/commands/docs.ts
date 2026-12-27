@@ -1,3 +1,4 @@
+import { recoverOffice } from '../formats/recover-office'
 import { readOcrPage } from '../formats/ocr-page'
 import { basename, dirname } from 'node:path'
 import { DEFAULT_COMPARE_AUTHOR } from '@genoffice/docx-engine'
@@ -40,6 +41,11 @@ export const docsCommand: CommandDef = {
   usage:
     'docs <read|apply|check> <file.docx> [options] | docs compare <original.docx> <revised.docx> --out <path>',
   options: [
+    {
+      name: 'recover',
+      value: 'mode',
+      description: 'read: Mac stdio recovery',
+    },
     {
       name: 'ocr-page',
       value: 'n',
@@ -203,13 +209,27 @@ async function read(
   args: Args,
   ctx: CommandContext,
 ): Promise<CommandResult> {
+  if (args.flags.recover !== undefined) {
+    const tiles = args.flags.recover === 'tiles'
+    const allowed = ['json', 'recover', ...(tiles ? ['ocr-page'] : ['text-offset', 'text-limit'])]
+    if (
+      process.platform !== 'darwin' ||
+      !ctx.bodyCache ||
+      Object.keys(args.flags).some((k) => !allowed.includes(k)) ||
+      /\.partial(?:\.|$)/i.test(basename(file ?? ''))
+    )
+      throw new CliError(EXIT.usage, 'Invalid local recovery request')
+    const path = resolveInput(file, ctx)
+    if (tiles) return readOcrPage(path, args.flags['ocr-page'] ?? true, true)
+    return recoverOffice(path, args.flags)
+  }
   if (args.flags['ocr-page'] !== undefined && /\.partial$/i.test(file ?? ''))
     throw new CliError(EXIT.file, 'Incomplete file name')
   const path = resolveInput(file, ctx)
   if (args.flags['ocr-page'] !== undefined) {
     if (Object.keys(args.flags).some((k) => !['json', 'ocr-page'].includes(k)))
       throw new CliError(EXIT.usage, 'ocr-page must be used alone')
-    return readOcrPage(path, args.flags['ocr-page'])
+    return readOcrPage(path, args.flags['ocr-page'], false, !!ctx.bodyCache)
   }
   if (flagBool(args, 'text-only')) {
     if (
