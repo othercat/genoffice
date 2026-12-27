@@ -81,6 +81,7 @@ export interface RunIo {
 }
 
 export interface RunOptions {
+  bodyCache?: import('./formats/body-cache').BodyCache
   cwd?: string
   env?: NodeJS.ProcessEnv
   registry?: CommandRegistry
@@ -157,6 +158,7 @@ export async function runCli(argv: readonly string[], opts: RunOptions = {}): Pr
 
   const warnings: Warning[] = []
   const ctx: CommandContext = {
+    bodyCache: opts.bodyCache,
     cwd: opts.cwd ?? process.cwd(),
     env: opts.env ?? process.env,
     log: (m) => io.stderr(m),

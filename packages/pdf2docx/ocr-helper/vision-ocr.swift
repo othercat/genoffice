@@ -20,27 +20,79 @@
 import AppKit
 import Foundation
 import Vision
+import CoreML
 
 let stdinData = FileHandle.standardInput.readDataToEndOfFile()
-guard let img = NSImage(data: stdinData),
-      let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+let pageMode = CommandLine.arguments.dropFirst(2).first == "--page"
+func decodePage(_ data: Data) -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let type = CGImageSourceGetType(source) as String?,
+          ["public.png", "public.jpeg"].contains(type),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let w = properties[kCGImagePropertyPixelWidth] as? Int,
+          let h = properties[kCGImagePropertyPixelHeight] as? Int,
+          w > 0, h > 0, w <= 40_000_000 / h,
+          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+              kCGImageSourceCreateThumbnailFromImageAlways: true,
+              kCGImageSourceCreateThumbnailWithTransform: true,
+              kCGImageSourceThumbnailMaxPixelSize: 2400
+          ] as CFDictionary),
+          let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+    ctx.fill(rect)
+    ctx.draw(image, in: rect)
+    return ctx.makeImage()
+}
+guard let cg = pageMode ? decodePage(stdinData) :
+    NSImage(data: stdinData)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
     FileHandle.standardError.write("cannot decode input image\n".data(using: .utf8)!)
     exit(2)
 }
 
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
+// The default revision can fail during E5RT model initialization even
+// on CPU. Pin the Chinese/English page reader independently of PDF OCR.
+if pageMode {
+    if VNRecognizeTextRequest.supportedRevisions.contains(2) {
+        request.revision = 2
+    }
+    if #available(macOS 14.0, *) {
+        for (stage, devices) in try request.supportedComputeStageDevices {
+            if let cpu = devices.first(where: {
+                if case .cpu = $0 { return true }
+                return false
+            }) {
+                request.setComputeDevice(cpu, for: stage)
+            }
+        }
+    } else {
+        request.usesCPUOnly = true
+    }
+}
 request.usesLanguageCorrection = true
 if #available(macOS 13.0, *) {
-    request.automaticallyDetectsLanguage = true
+    request.automaticallyDetectsLanguage = !pageMode
 }
 if CommandLine.arguments.count > 1, !CommandLine.arguments[1].isEmpty {
     request.recognitionLanguages = CommandLine.arguments[1].split(separator: ",").map(String.init)
 }
 
 let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+var rotation = 0
 do {
     try handler.perform([request])
+    // A sideways scan without EXIF orientation can have no upright detections.
+    if pageMode && max(cg.width, cg.height) >= 600 {
+        for orientation: CGImagePropertyOrientation in [.right, .left, .down] {
+            if !(request.results ?? []).isEmpty { break }
+            rotation = orientation == .right ? 90 : orientation == .left ? 270 : 180
+            try VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
+        }
+    }
 } catch {
     FileHandle.standardError.write("recognition failed: \(error)\n".data(using: .utf8)!)
     exit(3)
@@ -80,6 +132,10 @@ func rect(_ b: CGRect) -> [Double] {
 var lines: [[String: Any]] = []
 for obs in request.results ?? [] {
     guard let cand = obs.topCandidates(1).first, !cand.string.isEmpty else { continue }
+    if pageMode {
+        lines.append(["t": cand.string, "c": Double(cand.confidence)])
+        continue
+    }
     var chars: [[String: Any]] = []
     let s = cand.string
     var idx = s.startIndex
@@ -100,8 +156,10 @@ for obs in request.results ?? [] {
     ])
 }
 
-let out = try JSONSerialization.data(withJSONObject: [
+var result: [String: Any] = [
     "lines": lines,
-    "paper": paperShare(cg),
-] as [String: Any])
+    "paper": pageMode ? 1 : paperShare(cg),
+]
+if pageMode { result["rotation"] = rotation }
+let out = try JSONSerialization.data(withJSONObject: result)
 FileHandle.standardOutput.write(out)

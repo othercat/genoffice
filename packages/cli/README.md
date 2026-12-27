@@ -143,12 +143,23 @@ apply as for every other write.
 
 ## MCP server
 
+On macOS, call `docs_read` with `ocr_page: 1` alone for local Chinese and English
+Vision OCR. Use `detail.nextPage` until null. Each page is one embedded raster
+in DOCX, XLSX, PPTX (natural media name order), BIFF XLS or binary PPT
+(OfficeArt order), or a single rendered PNG/JPEG. The image index is not a
+physical page number. Media may include unused images. The tool does not
+render Office layouts, follow links or execute macros. Limits are 32 MiB
+input, 16 MiB per image and 40 megapixels. Images are flattened on white
+and scaled to fit 2400 pixels. Check `detail.lines` (text and confidence)
+before using `detail.text`, especially short results or rotated scans
+(`detail.rotation` in clockwise degrees). Empty lines mean no detection.
+
 For read-only body extraction call `docs_read` with `text_only: true`. This
 selects Word 97–2003 DOC, RTF or DOCX by signature. It never changes conversion.
 Set `text_limit` (1–32768, default 8192) and pass back `detail.nextOffset`
 as `text_offset` until null. Offsets and totals count Unicode code points.
-Keep the input unchanged between requests. Each page scans the whole body
-to verify it before returning text. Do not combine with full or block options.
+Keep the input unchanged between requests. The reader verifies the entire body
+before returning text. Do not combine with full or block options.
 
 DOC checks the piece table and reports only bad_fkp, bad_stsh, bad_picture
 or bad_atn as recoverable model failures. Limits are 32 MiB input and
@@ -156,8 +167,11 @@ or bad_atn as recoverable model failures. Limits are 32 MiB input and
 code pages, without font-specific charset switching. Plain text cannot
 guarantee the rendered visibility of hidden or revised content.
 
-DOCX streams UTF-8 word/document.xml (128 MiB maximum, ZIP32 stored or
-deflated). Paragraphs and rows end with newlines and cells with tabs.
+DOCX streams UTF-8 word/document.xml (ZIP32 stored or deflated). The XML
+limit is 192 MiB over local MCP stdio and 128 MiB elsewhere. Above 128 MiB,
+stdio can reuse one verified body in memory for 60 seconds of inactivity
+(up to 32 MiB input and 4,194,304 code points). Each continuation verifies
+the file digest. The final page releases the cache. Paragraphs and rows end with newlines and cells with tabs.
 Large XML tokens, DTDs and altChunk are unsupported. Object counts refer
 to drawing containers and image references, which can overlap. Positions
 are the first 100 occurrences by zero-based body paragraph, not page

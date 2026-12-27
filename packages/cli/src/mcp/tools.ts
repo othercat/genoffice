@@ -104,7 +104,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'convert',
     command: 'convert',
     description:
-      'Convert a document to another format with the GenOffice engines (pdf, docx, xlsx, pptx, md, html, csv; the `to` description lists the routes). Targets that need layout (to pdf, docx to html, html to docx) start a hidden GenOffice process for 1-6 s. Output defaults to the input name with the new extension.',
+      'Convert locally (routes in to). PDF export and DOCX ↔ HTML start hidden GenOffice for 1-6 s. Default output replaces the extension.',
     positionals: [{ key: 'file', description: 'path of the source document' }],
     options: ['to', 'out', 'force', 'password', 'sheet'],
   },
@@ -216,6 +216,15 @@ export const TOOLS: ToolSpec[] = [
       'Read DOCX blocks (0-based) and phoneticGuides, or page plain text with text_only.',
     positionals: [{ key: 'file', description: 'Document path' }],
     options: [
+      ...(process.platform === 'darwin'
+        ? [
+            {
+              key: 'ocr-page',
+              kind: 'integer' as const,
+              description: 'Offline OCR: embedded image or PNG/JPEG, 1-based',
+            },
+          ]
+        : []),
       { key: 'text-only', description: 'DOC/RTF/DOCX body only, by signature' },
       { key: 'text-offset', description: 'Resume at nextOffset until null' },
       { key: 'text-limit', description: '1-32768 characters (8192)' },

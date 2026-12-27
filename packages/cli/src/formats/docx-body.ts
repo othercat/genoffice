@@ -2,7 +2,8 @@ import { createReadStream, openSync, readSync, closeSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { crc32, createInflateRaw } from 'node:zlib'
 import { SaxesParser } from 'saxes'
-import { assertPackageWithinLimits, readZipDirectory } from '../limits'
+import { CliError, EXIT } from '../result'
+import { type ZipDirectoryEntry, assertPackageWithinLimits, readZipDirectory } from '../limits'
 
 const main = 'word/document.xml'
 const word = new Set([
@@ -18,7 +19,11 @@ function check(ok: unknown): asserts ok {
 }
 
 // Read only the main part. Finish validation, including the CRC, before releasing any page.
-export async function docxBody(path: string, append: (text: string) => void) {
+export async function docxBody(
+  path: string,
+  append: (text: string) => void,
+  onLarge?: () => Promise<void>,
+) {
   assertPackageWithinLimits(path, 'docx')
   const dir = readZipDirectory(path, 10000, true)
   check(
@@ -27,31 +32,17 @@ export async function docxBody(path: string, append: (text: string) => void) {
       new Set(dir.entries.map((e) => e.name)).size === dir.entries.length,
   )
   const entry = dir.entries.find((e) => e.name === main)
-  check(entry?.source && entry.compressed && entry.uncompressed <= 128 * 1024 * 1024)
-  const { offset, method, flags, crc, end } = entry.source
-  const header = Buffer.alloc(30 + main.length)
-  const fd = openSync(path, 'r')
-  try {
-    check(readSync(fd, header, 0, header.length, offset) === header.length)
-  } finally {
-    closeSync(fd)
-  }
-  check(
-    header.readUInt32LE(0) === 0x04034b50 &&
-      header.readUInt16LE(6) === flags &&
-      header.readUInt16LE(8) === method &&
-      [0, 8].includes(method) &&
-      header.readUInt16LE(26) === main.length &&
-      header.toString('utf8', 30) === main,
-  )
-  if (!(flags & 8))
-    check(
-      header.readUInt32LE(14) === crc &&
-        header.readUInt32LE(18) === entry.compressed &&
-        header.readUInt32LE(22) === entry.uncompressed,
+  check(entry?.source && entry.compressed)
+  const limit = (onLarge ? 192 : 128) * 1024 * 1024
+  if (entry.uncompressed > limit)
+    throw new CliError(
+      EXIT.file,
+      'DOCX body exceeds the XML size limit',
+      { diagnostic: 'docx_body_limit', bytes: entry.uncompressed, limit },
+      { reason: 'resource_limit' },
     )
-  const start = offset + header.length + header.readUInt16LE(28)
-  check(start + entry.compressed <= end)
+  const { start, method, crc } = verifiedPart(path, entry)
+  if (entry.uncompressed > 128 * 1024 * 1024) await onLarge?.()
   const parser = new SaxesParser({ xmlns: true })
   const stack: string[] = []
   let hiddenRun = 0
@@ -157,4 +148,34 @@ export async function docxBody(path: string, append: (text: string) => void) {
     positions,
     positionsTruncated: images + drawings > positions.length,
   }
+}
+
+export function verifiedPart(path: string, entry: ZipDirectoryEntry) {
+  check(entry.source)
+  const main = entry.name
+  const { offset, method, flags, crc, end } = entry.source
+  const header = Buffer.alloc(30 + Buffer.byteLength(main))
+  const fd = openSync(path, 'r')
+  try {
+    check(readSync(fd, header, 0, header.length, offset) === header.length)
+  } finally {
+    closeSync(fd)
+  }
+  check(
+    header.readUInt32LE(0) === 0x04034b50 &&
+      header.readUInt16LE(6) === flags &&
+      header.readUInt16LE(8) === method &&
+      [0, 8].includes(method) &&
+      header.readUInt16LE(26) === Buffer.byteLength(main) &&
+      header.toString('utf8', 30) === main,
+  )
+  if (!(flags & 8))
+    check(
+      header.readUInt32LE(14) === crc &&
+        header.readUInt32LE(18) === entry.compressed &&
+        header.readUInt32LE(22) === entry.uncompressed,
+    )
+  const start = offset + header.length + header.readUInt16LE(28)
+  check(start + entry.compressed <= end)
+  return { start, method, crc }
 }

@@ -1,3 +1,4 @@
+import { type BodyCache, fingerprint } from './body-cache'
 import { openSync, closeSync, readSync, readFileSync, statSync } from 'node:fs'
 import {
   hasOle2Signature,
@@ -55,7 +56,12 @@ function legacyBody(bytes: Buffer) {
   return { text, diagnostic }
 }
 
-export async function readBodyPage(path: string, from?: string | true, count?: string | true) {
+export async function readBodyPage(
+  path: string,
+  from?: string | true,
+  count?: string | true,
+  cache?: BodyCache,
+) {
   const offset = Number(from ?? 0),
     limit = Number(count ?? 8192)
   if (
@@ -69,10 +75,18 @@ export async function readBodyPage(path: string, from?: string | true, count?: s
   let total = 0,
     text = ''
   let hasBodyText = false
+  let points: Uint32Array | undefined
+  let digest: string | undefined
+  async function prepareLargeBody() {
+    digest = await fingerprint(path)
+    if (digest) points = new Uint32Array(4 * 1024 * 1024)
+  }
   function append(s: string) {
     if (!hasBodyText && /\S/u.test(s)) hasBodyText = true
     for (const char of s) {
       if (total >= offset && total < offset + limit) text += char
+      if (points && total >= points.length) points = undefined
+      if (points) points[total] = char.codePointAt(0)!
       total++
     }
   }
@@ -87,8 +101,23 @@ export async function readBodyPage(path: string, from?: string | true, count?: s
     } finally {
       closeSync(fd)
     }
-    if (head.readUInt32LE(0) === 0x04034b50) objects = await docxBody(path, append)
-    else if (hasOle2Signature(head)) {
+    if (head.readUInt32LE(0) === 0x04034b50) {
+      const hit = await cache?.resume(path, offset, limit)
+      if (hit) {
+        ;({ text, total, hasBodyText, objects } = hit)
+      } else {
+        objects = await docxBody(path, append, cache ? prepareLargeBody : undefined)
+        if (
+          cache &&
+          points &&
+          digest &&
+          offset + limit < total &&
+          digest === (await fingerprint(path))
+        ) {
+          cache.save({ path, digest, points, total, hasBodyText, objects })
+        }
+      }
+    } else if (hasOle2Signature(head)) {
       format = 'doc'
       if (statSync(path).size > 32 * 1024 * 1024) throw new Error()
       const result = legacyBody(readFileSync(path))
@@ -102,6 +131,7 @@ export async function readBodyPage(path: string, from?: string | true, count?: s
       append(result.text)
     }
   } catch (error) {
+    if (error instanceof CliError && error.detail?.diagnostic === 'docx_body_limit') throw error
     throw new CliError(
       EXIT.file,
       'Cannot verify body text. Use info diagnose to check the container.',

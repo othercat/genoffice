@@ -1,3 +1,4 @@
+import { BodyCache } from '../formats/body-cache'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,6 +11,7 @@ import type { InlineFile } from './tools'
 export type McpMode = 'stdio' | 'http'
 
 export interface McpContext {
+  bodyCache?: BodyCache
   cwd: string
   env: NodeJS.ProcessEnv
   /** diagnostics; the MCP transport owns stdout, so these go to stderr */
@@ -41,6 +43,7 @@ export function createContext(base: {
   mkdirSync(scratchDir, { recursive: true })
   return {
     ...base,
+    bodyCache: base.mode === 'http' ? undefined : new BodyCache(),
     mode: base.mode ?? 'stdio',
     env: allowScratch(base.env, scratchDir),
     scratchDir,
@@ -48,6 +51,7 @@ export function createContext(base: {
 }
 
 export function disposeContext(ctx: McpContext): void {
+  ctx.bodyCache?.clear()
   rmSync(ctx.scratchDir, { recursive: true, force: true })
 }
 
@@ -62,6 +66,7 @@ function allowScratch(env: NodeJS.ProcessEnv, scratchDir: string): NodeJS.Proces
 export async function runJson(argv: string[], ctx: McpContext): Promise<Outcome> {
   const out: string[] = []
   await runCli([...argv, '--json'], {
+    bodyCache: ctx.bodyCache,
     cwd: ctx.cwd,
     env: ctx.env,
     io: { stdout: (t) => out.push(t), stderr: (t) => ctx.log(t) },

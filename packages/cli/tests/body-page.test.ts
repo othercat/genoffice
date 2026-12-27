@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+import { Readable } from 'node:stream'
 import { writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -170,3 +172,79 @@ it('rejects inconsistent directory counts and out-of-range offsets', async () =>
   for (const field of [8, 10]) bytes.writeUInt16LE(bytes.readUInt16LE(end + field) + 1, end + field)
   await call(bytes, {}, true)
 })
+it('accepts a redundant paragraph marker and trailing NUL padding only', async () => {
+  expect(await call('{\\rtf1\\u\\uc0\\pard \\u20013\\u25991}\r\n\0')).toMatchObject({
+    text: '中文',
+  })
+  await call('{\\rtf1\\u\\pard x}', {}, true)
+  await call('{\\rtf1 body}\0hidden', {}, true)
+})
+it('reports the main XML ceiling before inflating a declared oversized part', async () => {
+  const bytes = await zip(xml('<w:p/>'))
+  const central = bytes.indexOf(
+    Buffer.from('word/document.xml'),
+    bytes.indexOf(Buffer.from('PK\x01\x02')),
+  )
+  bytes.writeUInt32LE(1024 * 1024, central - 46 + 20)
+  bytes.writeUInt32LE(192 * 1024 * 1024 + 1, central - 46 + 24)
+  const file = join(dir, 'oversized.docx')
+  writeFileSync(file, bytes)
+  const r = await client.callTool({ name: 'docs_read', arguments: { file, text_only: true } })
+  expect(r.isError).toBe(true)
+  expect(JSON.stringify(r.content)).toContain('docx_body_limit')
+})
+it.runIf(process.platform === 'darwin')(
+  'rejects mixed OCR flags, broken media and invalid pages',
+  async () => {
+    const file = join(dir, 'scan.xlsx')
+    const bytes = await new JSZip()
+      .file('xl/media/image1.png', 'invalid')
+      .generateAsync({ type: 'nodebuffer' })
+    writeFileSync(file, bytes)
+    for (const args of [
+      { ocr_page: 1, text_only: true },
+      { ocr_page: 0 },
+      { ocr_page: 1 },
+      { ocr_page: 2 },
+    ]) {
+      const r = await client.callTool({ name: 'docs_read', arguments: { file, ...args } })
+      expect(r.isError).toBe(true)
+    }
+    expect(readFileSync(file)).toEqual(bytes)
+  },
+)
+it('verifies a streamed body above 128 MiB and invalidates pages on mutation', async () => {
+  // Keep the deflate ratio within the normal ZIP gate without buffering the full XML.
+  const filler = Buffer.from(
+    '<!--' + randomBytes(4096).toString('base64') + ' '.repeat(256 * 1024) + '--><w:r/>',
+  )
+  function* body() {
+    const [start, end] = xml('<w:p>MARK<w:r><w:t>A😀B</w:t></w:r></w:p>').split('MARK')
+    yield Buffer.from(start!)
+    for (let i = 0; i < 512; i++) yield filler
+    yield Buffer.from(end!)
+  }
+  const bytes = await new JSZip()
+    .file('word/document.xml', Readable.from(body()))
+    .generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } })
+  const file = join(dir, 'stream.docx')
+  writeFileSync(file, bytes)
+  const page = (offset: number) =>
+    client.callTool({
+      name: 'docs_read',
+      arguments: { file, text_only: true, text_limit: 1, text_offset: offset },
+    })
+  const first = await page(0)
+  expect(first.isError).toBeFalsy()
+  expect(JSON.parse((first.content as { text: string }[])[0]!.text).detail).toMatchObject({
+    text: 'A',
+    total: 4,
+    nextOffset: 1,
+  })
+  const second = await page(1)
+  expect(JSON.parse((second.content as { text: string }[])[0]!.text).detail.text).toBe('😀')
+  const crcOffset = bytes.lastIndexOf(Buffer.from('word/document.xml')) - 46 + 16
+  bytes[crcOffset] = bytes[crcOffset]! ^ 1
+  writeFileSync(file, bytes)
+  expect((await page(2)).isError).toBe(true)
+}, 30000)

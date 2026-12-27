@@ -1,3 +1,4 @@
+import { readOcrPage } from '../formats/ocr-page'
 import { basename, dirname } from 'node:path'
 import { DEFAULT_COMPARE_AUTHOR } from '@genoffice/docx-engine'
 import { flagBool, flagString } from '../args'
@@ -39,6 +40,11 @@ export const docsCommand: CommandDef = {
   usage:
     'docs <read|apply|check> <file.docx> [options] | docs compare <original.docx> <revised.docx> --out <path>',
   options: [
+    {
+      name: 'ocr-page',
+      value: 'n',
+      description: 'read: Mac offline OCR of embedded image or rendered PNG/JPEG (1-based)',
+    },
     {
       name: 'text-only',
       description:
@@ -197,7 +203,14 @@ async function read(
   args: Args,
   ctx: CommandContext,
 ): Promise<CommandResult> {
+  if (args.flags['ocr-page'] !== undefined && /\.partial$/i.test(file ?? ''))
+    throw new CliError(EXIT.file, 'Incomplete file name')
   const path = resolveInput(file, ctx)
+  if (args.flags['ocr-page'] !== undefined) {
+    if (Object.keys(args.flags).some((k) => !['json', 'ocr-page'].includes(k)))
+      throw new CliError(EXIT.usage, 'ocr-page must be used alone')
+    return readOcrPage(path, args.flags['ocr-page'])
+  }
   if (flagBool(args, 'text-only')) {
     if (
       Object.keys(args.flags).some(
@@ -205,7 +218,7 @@ async function read(
       )
     )
       throw new CliError(EXIT.usage, 'text-only accepts only text-offset and text-limit')
-    return readBodyPage(path, args.flags['text-offset'], args.flags['text-limit'])
+    return readBodyPage(path, args.flags['text-offset'], args.flags['text-limit'], ctx.bodyCache)
   }
   if (flagBool(args, 'text-offset') || flagBool(args, 'text-limit'))
     throw new CliError(EXIT.usage, 'text pagination requires text-only')

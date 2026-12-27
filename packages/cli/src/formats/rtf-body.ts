@@ -81,7 +81,7 @@ export function rtfBody(input: Buffer) {
         state = { ...state }
       } else {
         state = stack.pop() ?? invalid()
-        if (!stack.length && s.slice(i).trim()) invalid()
+        if (!stack.length && s.slice(i).replaceAll('\0', '').trim()) invalid()
         if (!stack.length) break
       }
       continue
@@ -119,6 +119,8 @@ export function rtfBody(input: Buffer) {
       state.uc = value ?? invalid()
       if (state.uc < 0 || state.uc > 32) invalid()
     } else if (key === 'u') {
+      // Some writers emit a redundant bare Unicode marker before a paragraph reset.
+      if (value === undefined && /^\\uc0\\pard\b/.test(s.slice(i, i + 10))) continue
       const n = value ?? invalid()
       if (n < -32768 || n > 65535) invalid()
       if (visible()) out += String.fromCharCode(n & 65535)
