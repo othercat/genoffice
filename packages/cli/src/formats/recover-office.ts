@@ -1,3 +1,5 @@
+import { binarySources, type SourceSheet } from './biff-sources'
+import { numbersTable, readStrings } from './iwork'
 import { metafileInventory } from './metafile-inventory'
 import { readFileSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
@@ -79,6 +81,213 @@ function rich(p: Part) {
     .join('')
 }
 type Parts = Map<string, Buffer>
+function validRef(ref: string | undefined) {
+  check(ref && /^[A-Z]{1,3}[1-9]\d{0,6}$/.test(ref))
+  const col = ref.match(/^[A-Z]+/)![0]
+  check((col.length < 3 || col <= 'XFD') && Number(ref.slice(col.length)) <= 1048576)
+  return ref
+}
+function stringTable(bytes: Buffer | undefined) {
+  check(bytes)
+  try {
+    return { root: xml(bytes), repaired: 0 }
+  } catch {
+    // Only infer missing </si> between complete text runs. Reparse the entire
+    // table and require an independent uniqueCount before accepting any index.
+    const raw = new TextDecoder('utf8', { fatal: true }).decode(bytes)
+    check(!raw.includes('<!') && !raw.includes('<?', 1))
+    let open = false,
+      repaired = 0
+    const fixed = raw.replace(/<si>|<\/si>|<\/sst>/g, (token, i: number) => {
+      if (token === '</si>') {
+        check(open)
+        open = false
+        return token
+      }
+      let prefix = ''
+      if (open) {
+        check(
+          /(?:<\/t>|<\/r>|<phoneticPr [^<>]*\/>|<t\s*\/>)\s*$/.test(
+            raw.slice(Math.max(0, i - 512), i),
+          ) && ++repaired <= 64,
+        )
+        prefix = '</si>'
+      }
+      open = token === '<si>'
+      return prefix + token
+    })
+    const root = xml(Buffer.from(fixed))
+    check(repaired && Number(root.attrs.uniqueCount) === children(root, sheet, 'si').length)
+    return { root, repaired }
+  }
+}
+function xmlSources(parts: Parts, cells: boolean) {
+  const main = 'xl/workbook.xml',
+    { rels, verify } = graph(parts, main, 'spreadsheetml.sheet.main')
+  const root = xml(parts.get(main))
+  check(root.name === 'workbook' && root.uri === sheet)
+  const ss = [...rels.values()].filter((r) => r.kind === office + '/sharedStrings')
+  let strings: string[] = [],
+    repaired = 0
+  if (cells && ss.length) {
+    check(ss.length === 1)
+    const target = ss[0]!.target
+    verify(target, 'spreadsheetml.sharedStrings')
+    const s = stringTable(parts.get(target))
+    check(s.root.name === 'sst' && s.root.uri === sheet)
+    strings = children(s.root, sheet, 'si').map(rich)
+    repaired = s.repaired
+  }
+  const sheets: SourceSheet[] = [],
+    targets = new Set<string>(),
+    names = new Set<string>(),
+    owned = new Set<string>()
+  const items = children(one(root, sheet, 'sheets'), sheet, 'sheet')
+  check(items.length && items.length <= 1024)
+  for (const item of items) {
+    const sheetName = item.attrs.name,
+      r = rels.get(item.attrs['r:id']!)
+    check(
+      sheetName &&
+        sheetName.length <= 64 &&
+        !names.has(sheetName.toLowerCase()) &&
+        r &&
+        !targets.has(r.target),
+    )
+    names.add(sheetName.toLowerCase())
+    targets.add(r.target)
+    const w: SourceSheet = {
+      sheet: sheetName,
+      sheetIndex: sheets.length + 1,
+      status: 'relationship',
+      entries: [],
+      formulas: 0,
+      skipped: 0,
+    }
+    sheets.push(w)
+    try {
+      check(r.kind === office + '/worksheet')
+      verify(r.target, 'spreadsheetml.worksheet')
+      w.status = 'worksheet'
+      const ws = xml(parts.get(r.target))
+      check(ws.uri === sheet && ws.name === 'worksheet')
+      if (cells) {
+        w.status = 'cell'
+        const seen = new Set<string>()
+        for (const row of children(one(ws, sheet, 'sheetData'), sheet, 'row')) {
+          for (const c of children(row, sheet, 'c')) {
+            const ref = validRef(c.attrs.r)
+            check(!seen.has(ref) && (!row.attrs.r || ref.replace(/^\D+/, '') === row.attrs.r))
+            seen.add(ref)
+            if (children(c, sheet, 'f').length) {
+              w.formulas++
+              continue
+            }
+            const type = c.attrs.t ?? 'n',
+              vs = children(c, sheet, 'v')
+            check(vs.length <= 1)
+            let value = type === 'inlineStr' ? rich(one(c, sheet, 'is')) : vs[0]?.text
+            if (!value) continue
+            if (type === 's') {
+              check(/^\d+$/.test(value))
+              value = strings[Number(value)]
+              check(value !== undefined)
+            } else if (!['inlineStr', 'n', 'str', 'b', 'd'].includes(type)) {
+              w.skipped++
+              continue
+            }
+            if (value.trim()) w.entries.push({ kind: 'cell', type, ref, value })
+          }
+        }
+      } else {
+        w.status = 'object'
+        const file = posix.join(
+          posix.dirname(r.target),
+          '_rels',
+          posix.basename(r.target) + '.rels',
+        )
+        if (parts.has(file))
+          for (const [id, { kind, target }] of links(parts, r.target)) {
+            if (kind !== office + '/comments' && kind !== office + '/drawing') continue
+            if (owned.has(target)) throw new RangeError()
+            owned.add(target)
+            const part = xml(parts.get(target))
+            if (kind === office + '/comments') {
+              check(part.uri === sheet && part.name === 'comments')
+              for (const c of children(one(part, sheet, 'commentList'), sheet, 'comment')) {
+                const value = rich(one(c, sheet, 'text')),
+                  ref = validRef(c.attrs.ref)
+                if (value.trim()) w.entries.push({ kind: 'comment', ref, value })
+              }
+            } else {
+              check(one(ws, sheet, 'drawing').attrs['r:id'] === id)
+              const xdr = base + 'drawingml/2006/spreadsheetDrawing',
+                ids = new Set<number>()
+              check(part.uri === xdr && part.name === 'wsDr')
+              visit(part, (sp) => {
+                if (sp.uri !== xdr || sp.name !== 'sp') return
+                const objectId = Number(one(one(sp, xdr, 'nvSpPr'), xdr, 'cNvPr').attrs.id)
+                check(Number.isSafeInteger(objectId) && objectId > 0 && !ids.has(objectId))
+                ids.add(objectId)
+                let paragraph = 0
+                for (const body of children(sp, xdr, 'txBody'))
+                  for (const p of children(body, art, 'p')) {
+                    paragraph++
+                    const value = children(p, art, 'r')
+                      .map((c) => one(c, art, 't').text)
+                      .join('')
+                    if (value.trim()) w.entries.push({ kind: 'shape', objectId, paragraph, value })
+                  }
+              })
+            }
+          }
+      }
+      w.status = 'ok'
+    } catch (e) {
+      if (e instanceof RangeError) throw e
+      w.entries = []
+    }
+  }
+  return { sheets, repaired }
+}
+function sourcePage(path: string, b: Buffer, cells: boolean, offset: number, limit: number) {
+  const binary = /\.xls$/i.test(path)
+  const { sheets, repaired } = binary
+    ? { sheets: binarySources(b, cells), repaired: 0 }
+    : xmlSources(localParts(path, b, false).parts, cells)
+  const records: Record<string, unknown>[] = []
+  let total = 0,
+    size = 0,
+    full = false
+  const stats = sheets.map(({ entries, ...s }) => {
+    for (const entry of entries) {
+      if (total++ < offset || full) continue
+      size += entry.value.length + s.sheet.length + 128
+      if (records.length >= Math.min(limit, 1000) || (records.length && size > 160000)) {
+        full = true
+        continue
+      }
+      records.push({ ...entry, sheet: s.sheet, sheetIndex: s.sheetIndex })
+    }
+    return { ...s, count: entries.length }
+  })
+  check(offset <= total)
+  return {
+    summary: 'Located native records, limited coverage',
+    detail: {
+      diagnostic: cells ? 'located_cells' : 'located_objects',
+      source: binary ? 'biff8' : 'ooxml',
+      repaired,
+      records,
+      sheets: stats,
+      total,
+      offset,
+      nextOffset: full ? offset + records.length : null,
+      incomplete: true,
+      text: '',
+    },
+  }
+}
 function links(parts: Parts, source: string) {
   const file = source
     ? posix.join(posix.dirname(source), '_rels', posix.basename(source) + '.rels')
@@ -229,6 +438,20 @@ function objects(parts: Parts, add: (s: string) => void) {
   const count = (re: RegExp) => names.filter((n) => re.test(n)).length
   if (!parts.has('xl/workbook.xml')) {
     const iwa = count(/^Index\/.*\.iwa$/)
+    if (iwa) {
+      try {
+        const table = numbersTable(parts)
+        const { lines, cells } = readStrings(table)
+        for (const line of lines) add(line)
+        return {
+          diagnostic: 'numbers_linked_strings',
+          counts: { iwa, rows: table.rows, columns: table.columns, cells },
+          uncovered: ['styles', 'other_objects'],
+        }
+      } catch {
+        /* unsupported variant */
+      }
+    }
     return {
       diagnostic: 'no_standard_workbook',
       counts: {
@@ -409,10 +632,11 @@ function binaryObjects(b: Buffer, add: (s: string) => void) {
 export function recoverOffice(path: string, flags: Record<string, string | true>) {
   const offset = Number(flags['text-offset'] ?? 0),
     limit = Number(flags['text-limit'] ?? 8192)
+  const located = flags.recover === 'cells' || flags.recover === 'sources'
   const salvage = flags.recover === 'zip'
   const supported = salvage
     ? /\.(pptx|xlsx)$/i
-    : flags.recover === 'objects'
+    : located || flags.recover === 'objects'
       ? /\.(xls|xlsx|xlsm)$/i
       : null
   if (
@@ -427,6 +651,7 @@ export function recoverOffice(path: string, flags: Record<string, string | true>
   try {
     check(statSync(path).size <= 64 * 1024 * 1024)
     const b = readFileSync(path)
+    if (located) return sourcePage(path, b, flags.recover === 'cells', offset, limit)
     const lines: string[] = []
     let size = 0
     function add(s: string) {

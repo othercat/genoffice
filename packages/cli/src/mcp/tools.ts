@@ -212,21 +212,24 @@ export const TOOLS: ToolSpec[] = [
     command: 'docs',
     verb: 'read',
     readOnly: true,
-    description:
-      'Read DOCX blocks (0-based) and phoneticGuides, or page plain text with text_only.',
+    description: 'DOCX blocks (0-based), phoneticGuides or text_only.',
     positionals: [{ key: 'file', description: 'Document path' }],
     options: [
       ...(process.platform === 'darwin'
         ? [
             {
               key: 'recover',
-              choices: ['zip', 'objects', 'tiles'],
-              description: 'Local read-only recovery; tiles needs ocr_page',
+              choices: ['zip', 'objects', 'tiles', 'preview', 'cells', 'sources', 'review'],
+              description: 'Local: cells,sources page records; review uses ocr_page',
+            },
+            {
+              key: 'ocr-region',
+              description: 'Review xyxy, 0-1 CSV',
             },
             {
               key: 'ocr-page',
               kind: 'integer' as const,
-              description: 'Offline OCR: embedded image or PNG/JPEG, 1-based',
+              description: 'OCR image, 1-based',
             },
           ]
         : []),
@@ -678,7 +681,7 @@ export function toolShape(
     shape[p.key] = p.optional ? s.optional() : s
   }
   for (const p of tool.params) {
-    if (remote && p.key === 'recover') continue
+    if (remote && ['recover', 'ocr_region'].includes(p.key)) continue
     let description = p.description
     let required = p.required
     if (remote && p.key === 'out') {

@@ -23,8 +23,9 @@ import Vision
 import CoreML
 
 let stdinData = FileHandle.standardInput.readDataToEndOfFile()
-let tileMode = CommandLine.arguments.dropFirst(2).first == "--tiles"
-let pageMode = tileMode || CommandLine.arguments.dropFirst(2).first == "--page"
+let reviewMode = CommandLine.arguments.dropFirst(2).first == "--review"
+let tileMode = reviewMode || CommandLine.arguments.dropFirst(2).first == "--tiles"
+let pageMode = tileMode || ["--page", "--preview"].contains(CommandLine.arguments.dropFirst(2).first ?? "")
 func decodePage(_ data: Data) -> CGImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
           let type = CGImageSourceGetType(source) as String?,
@@ -87,12 +88,33 @@ if tileMode {
     request.usesLanguageCorrection = false
     var candidates: [[String: Any]] = []
     let w = CGFloat(cg.width), h = CGFloat(cg.height)
-    for row in 0..<2 {
-        for col in 0..<2 {
-            let box = CGRect(x: CGFloat(col)*0.42*w, y: CGFloat(row)*0.42*h,
-                             width: 0.58*w, height: 0.58*h).integral
-                .intersection(CGRect(x: 0, y: 0, width: w, height: h))
-            guard let crop = cg.cropping(to: box) else { exit(2) }
+    var boxes: [CGRect] = []
+    let roi = CommandLine.arguments.count == 4
+    if roi {
+        let v = CommandLine.arguments[3].split(separator:",").compactMap { Double($0) }
+        guard v.count == 4, v.allSatisfy({ $0 >= 0 && $0 <= 1 }), v[2]>v[0], v[3]>v[1] else { exit(2) }
+        boxes.append(CGRect(x:v[0]*w,y:v[1]*h,width:(v[2]-v[0])*w,height:(v[3]-v[1])*h))
+    } else {
+        for row in 0..<2 {
+            for col in 0..<2 {
+                boxes.append(CGRect(x: CGFloat(col)*0.42*w, y: CGFloat(row)*0.42*h,
+                                    width: 0.58*w, height: 0.58*h))
+            }
+        }
+    }
+    if reviewMode && !roi { boxes.append(CGRect(x:0,y:0,width:w,height:h)) }
+    for (tile, rect) in boxes.enumerated() {
+            let box = rect.integral.intersection(CGRect(x:0,y:0,width:w,height:h))
+            guard var crop = cg.cropping(to: box) else { exit(2) }
+            if roi && max(crop.width,crop.height) < 1200 {
+                let scale = min(4,2400/max(crop.width,crop.height))
+                guard let context = CGContext(data:nil,width:crop.width*scale,height:crop.height*scale,
+                    bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0) else { exit(2) }
+                context.interpolationQuality = .high
+                context.draw(crop,in:CGRect(x:0,y:0,width:context.width,height:context.height))
+                guard let enhanced = context.makeImage() else { exit(2) }
+                crop = enhanced
+            }
             for (index, direction) in [CGImagePropertyOrientation.up, .right, .down, .left].enumerated() {
                 do {
                     try VNImageRequestHandler(cgImage: crop, orientation: direction, options: [:]).perform([request])
@@ -108,13 +130,12 @@ if tileMode {
                     let bounds = [(box.minX+box.width*local.minX)/w, (box.minY+box.height*local.minY)/h,
                                   (box.minX+box.width*local.maxX)/w, (box.minY+box.height*local.maxY)/h]
                     candidates.append(["t":hit.string, "c":hit.confidence, "b":bounds.map { min(1,max(0,$0)) },
-                                       "tile":row*2+col+1, "rotation":index*90])
+                                       "tile":tile+1, "rotation":index*90])
                     if candidates.count > 4096 { exit(3) }
                 }
             }
-        }
     }
-    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:["lines":candidates]))
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:["lines":candidates,"revision":request.revision,"width":cg.width,"height":cg.height,"region":roi]))
     exit(0)
 }
 
@@ -198,5 +219,54 @@ var result: [String: Any] = [
     "paper": pageMode ? 1 : paperShare(cg),
 ]
 if pageMode { result["rotation"] = rotation }
+// Re-encode pixels only, dropping original metadata. The caller opts in explicitly.
+if CommandLine.arguments.dropFirst(2).first == "--preview" {
+    let detector = VNDetectTextRectanglesRequest()
+    detector.reportCharacterBoxes = true
+    try VNImageRequestHandler(cgImage: cg, options: [:]).perform([detector])
+    let regions = (detector.results ?? []).map { $0.characterBoxes?.count ?? 0 }
+    // Test a bounded number of padded regions independently of whole-page OCR.
+    var crops: [[String:Any]] = []
+    let size = CGRect(x:0,y:0,width:cg.width,height:cg.height)
+    request.usesLanguageCorrection = false
+    for obs in (detector.results ?? []).prefix(6) {
+        let b = obs.boundingBox
+        let box = CGRect(x:b.minX*size.width, y:(1-b.maxY)*size.height,
+                         width:b.width*size.width, height:b.height*size.height)
+            .insetBy(dx:-8,dy:-8).integral.intersection(size)
+        guard let crop = cg.cropping(to: box) else { continue }
+        let factor = min(3, 1200/CGFloat(max(crop.width,crop.height)))
+        let cw = max(1,Int(CGFloat(crop.width)*factor)), ch = max(1,Int(CGFloat(crop.height)*factor))
+        guard let gray = CGContext(data:nil,width:cw,height:ch,bitsPerComponent:8,bytesPerRow:0,
+                                   space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)
+        else { exit(2) }
+        gray.interpolationQuality = .high
+        gray.draw(crop,in:CGRect(x:0,y:0,width:cw,height:ch))
+        guard let scaled = gray.makeImage() else { exit(2) }
+        for (idx, direction) in [CGImagePropertyOrientation.up,.right,.down,.left].enumerated() {
+            try VNImageRequestHandler(cgImage:scaled,orientation:direction,options:[:]).perform([request])
+            for hit in request.results ?? [] {
+                guard let candidate = hit.topCandidates(1).first else { continue }
+                crops.append(["text":candidate.string,"confidence":candidate.confidence,
+                              "rotation":idx*90,"bounds":[b.minX,1-b.maxY,b.maxX,1-b.minY]])
+                if crops.count > 512 { exit(3) }
+            }
+        }
+    }
+    result["regionLines"] = crops
+    let scale = min(1, 768 / CGFloat(max(cg.width, cg.height)))
+    let w = max(1, Int(CGFloat(cg.width)*scale)), h = max(1, Int(CGFloat(cg.height)*scale))
+    guard let ctx = CGContext(data:nil, width:w, height:h, bitsPerComponent:8, bytesPerRow:0,
+                              space:CGColorSpaceCreateDeviceRGB(), bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { exit(2) }
+    ctx.interpolationQuality = .high
+    ctx.draw(cg, in:CGRect(x:0,y:0,width:w,height:h))
+    guard let thumb = ctx.makeImage(),
+          let jpeg = NSBitmapImageRep(cgImage:thumb).representation(using:.jpeg, properties:[.compressionFactor:0.78])
+    else { exit(2) }
+    result["jpeg"] = jpeg.base64EncodedString()
+    result["regions"] = regions.count
+    result["multiCharacterRegions"] = regions.filter { $0 >= 4 }.count
+}
 let out = try JSONSerialization.data(withJSONObject: result)
 FileHandle.standardOutput.write(out)

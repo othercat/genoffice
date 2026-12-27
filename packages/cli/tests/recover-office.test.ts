@@ -177,3 +177,170 @@ it('accepts bounded raw WMF pixels only after EOF and record checks', () => {
   expect(m.stats.unsupported).toBe(1)
   expect(m.bitmaps).toHaveLength(1)
 })
+
+it('accepts only referenced legacy Numbers strings and rejects broken offsets and links', async () => {
+  function uint(n: number): number[] {
+    return n < 128 ? [n] : [128 + (n % 128), ...uint(Math.floor(n / 128))]
+  }
+  function field(k: number, v: number | Buffer): Buffer {
+    return typeof v === 'number'
+      ? Buffer.from([8 * k, ...uint(v)])
+      : Buffer.concat([Buffer.from([8 * k + 2, ...uint(v.length)]), v])
+  }
+  const ref = (k: number, id: number) => field(k, field(1, id))
+  function message(id: number, t: number, data: Buffer) {
+    const h = Buffer.concat([
+      field(1, id),
+      field(2, Buffer.concat([field(1, t), field(3, data.length)])),
+    ])
+    return Buffer.concat([Buffer.from(uint(h.length)), h, data])
+  }
+  const offsets = Buffer.alloc(510, 255),
+    cell = Buffer.alloc(28)
+  offsets.writeUInt16LE(0)
+  cell[0] = 3
+  cell[2] = 3
+  cell[4] = 0x96
+  cell.writeUInt32LE(7, 24)
+  const entry = (id: number, s: string) =>
+    field(3, Buffer.concat([field(1, id), field(3, Buffer.from(s))]))
+  async function read() {
+    const row = Buffer.concat([field(1, 0), field(2, 1), field(3, cell), field(4, offsets)])
+    const store = Buffer.concat([field(3, field(1, ref(2, 5))), ref(4, 6)])
+    const payload = Buffer.concat([
+      message(1, 1, ref(1, 2)),
+      message(2, 2, ref(2, 3)),
+      message(3, 6000, ref(2, 4)),
+      message(4, 6001, Buffer.concat([field(4, store), field(6, 1), field(7, 1)])),
+      message(5, 6002, field(5, row)),
+      message(6, 6005, Buffer.concat([field(1, 1), entry(7, '正文'), entry(8, 'unused')])),
+    ])
+    const prefix = Buffer.from([0, 0, 0, 0, ...uint(payload.length), 244, 0, 0])
+    prefix.writeUInt16LE(payload.length - 1, prefix.length - 2)
+    prefix.writeUIntLE(payload.length + prefix.length - 4, 1, 3)
+    const z = new JSZip()
+    for (const k of ['Metadata/Properties.plist', 'Metadata/DocumentIdentifier']) z.file(k, 'x')
+    z.file('Index/Metadata.iwa', Buffer.from([0, 12, 0, 0, 10, 36, 8, 8, 7, 18, 4, 8, 9, 24, 1, 0]))
+    z.file('Index/Document.iwa', Buffer.concat([prefix, payload]))
+    const file = join(dir, 'legacy.xlsx')
+    writeFileSync(file, await z.generateAsync({ type: 'nodebuffer' }))
+    return recoverOffice(file, { recover: 'objects' }).detail
+  }
+  expect((await read()).text).toBe('正文')
+  offsets.writeUInt16LE(1)
+  expect((await read()).text).toBe('')
+  offsets.writeUInt16LE(0)
+  cell.writeUInt32LE(9, 24)
+  expect((await read()).text).toBe('')
+})
+
+it('isolates bad references and accepts only count-verified shared string boundaries', async () => {
+  const z = book()
+  z.file(
+    'xl/workbook.xml',
+    '<workbook xmlns="' +
+      x +
+      '" xmlns:r="' +
+      r +
+      '"><sheets><sheet name="A" r:id="r1"/><sheet name="B" r:id="r2"/></sheets></workbook>',
+  )
+  for (const [file, closing, extra] of [
+    [
+      'xl/_rels/workbook.xml.rels',
+      '</Relationships>',
+      '<Relationship Id="ss" Type="' +
+        r +
+        '/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="r2" Type="' +
+        r +
+        '/worksheet" Target="worksheets/sheet2.xml"/>',
+    ],
+    [
+      '[Content_Types].xml',
+      '</Types>',
+      ['sharedStrings', 'worksheets/sheet2']
+        .map(
+          (name, i) =>
+            '<Override PartName="/xl/' +
+            name +
+            '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.' +
+            (i ? 'worksheet' : 'sharedStrings') +
+            '+xml"/>',
+        )
+        .join(''),
+    ],
+  ] as const)
+    z.file(file, (await z.file(file)!.async('string')).replace(closing, extra + closing))
+  const sst = '<sst xmlns="' + x + '" uniqueCount="2"><si><t>a</t><si><t>b</t></si></sst>'
+  z.file('xl/sharedStrings.xml', sst)
+  z.file(
+    'xl/worksheets/sheet2.xml',
+    '<worksheet xmlns="' +
+      x +
+      '"><sheetData><row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c><c r="C2"><f>1</f><v>1</v></c></row></sheetData></worksheet>',
+  )
+  const bytes = await z.generateAsync({ type: 'nodebuffer' })
+  expect(read(bytes, 'xlsx', { recover: 'cells', 'text-limit': '1' })).toMatchObject({
+    text: '',
+    repaired: 1,
+    nextOffset: 1,
+    records: [{ ref: 'A2', value: 'a', sheet: 'B' }],
+    sheets: [
+      { status: 'cell', count: 0 },
+      { status: 'ok', count: 2, formulas: 1 },
+    ],
+  })
+  expect(read(bytes, 'xlsx', { recover: 'cells', 'text-offset': '1' })).toMatchObject({
+    nextOffset: null,
+    records: [{ ref: 'B2', value: 'b' }],
+  })
+  z.file('xl/sharedStrings.xml', sst.replace('Count="2"', 'Count="3"'))
+  const bad = await z.generateAsync({ type: 'nodebuffer' })
+  expect(() => read(bad, 'xlsx', { recover: 'cells' })).toThrow()
+})
+it('ties BIFF values to BoundSheet offsets and refuses FILEPASS', async () => {
+  const { biffSheets } = await import('../src/formats/biff-sources')
+  function rec(tag: number, ...data: number[]) {
+    return Buffer.from([tag & 255, tag >> 8, data.length, 0, ...data])
+  }
+  const eof = rec(10),
+    start = rec(0x809, 0, 6, 5, 0),
+    ws = rec(0x809, 0, 6, 16, 0)
+  const bound = rec(0x85, 0, 0, 0, 0, 0, 0, 1, 0, 65)
+  const sst = rec(252, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 65),
+    cont = rec(60, 1, 66, 0)
+  const stream = Buffer.concat([
+    start,
+    bound,
+    sst,
+    cont,
+    eof,
+    ws,
+    rec(253, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+    rec(0x27e, 1, 0, 0, 0, 0, 0, 30, 0, 0, 0),
+    eof,
+  ])
+  stream.writeUInt32LE(stream.length - ws.length - 14 - 14 - eof.length, start.length + 4)
+  expect(biffSheets(stream, true)).toMatchObject([
+    {
+      sheet: 'A',
+      entries: [
+        { ref: 'B1', value: 'AB' },
+        { ref: 'A2', value: '7' },
+      ],
+    },
+  ])
+  expect(() => biffSheets(Buffer.concat([start, rec(47), eof]), true)).toThrow()
+  stream[start.length + 4] = 1
+  expect(() => biffSheets(stream, true)).toThrow()
+})
+it('merges repeated OCR at overlapping positions only', async () => {
+  const { reviewLines } = await import('../src/formats/ocr-page')
+  const line = { text: 'a b', bounds: [0, 0, 0.3, 0.3], tile: 1, rotation: 0, confidence: 0.7 }
+  expect(
+    reviewLines([
+      line,
+      { ...line, text: 'ab', rotation: 180, confidence: 0.9 },
+      { ...line, bounds: [0.6, 0.6, 0.9, 0.9] },
+    ]),
+  ).toMatchObject([{ hits: 2, rotation: 180 }, { hits: 1 }])
+})

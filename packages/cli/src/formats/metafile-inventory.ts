@@ -5,7 +5,17 @@ import { check } from './recovery-zip'
 // Inspect record headers and raw DIB pixels only. Never play back GDI commands or interpret escapes.
 export function metafileInventory() {
   const bitmaps: Buffer[] = []
-  const stats = { verified: 0, unsupported: 0, textRecords: 0, bitmapRecords: 0 }
+  const stats = {
+    commentBytes: 0,
+    emfPlus: 0,
+    lastBoundsSize: [0, 0],
+    crossedDiagonals: 0,
+    emfRecords: {} as Record<number, number>,
+    verified: 0,
+    unsupported: 0,
+    textRecords: 0,
+    bitmapRecords: 0,
+  }
   let budget = 32 * 1024 * 1024
   function inspect(kind: number, instance: number, body: Buffer) {
     try {
@@ -35,6 +45,10 @@ export function metafileInventory() {
       } else check(compression === 254)
       check(data.length === length)
       const pending: Buffer[] = []
+      const hist: Record<number, number> = {}
+      const points: number[][] = []
+      let commentBytes = 0,
+        emfPlus = 0
       let i = 0,
         records = 0,
         text = 0,
@@ -60,6 +74,22 @@ export function metafileInventory() {
         const t = emf ? data.readUInt32LE(i) : data.readUInt16LE(i + 4)
         const n = emf ? data.readUInt32LE(i + 4) : data.readUInt32LE(i) * 2
         check(n >= (emf ? 8 : 6) && (!emf || n % 4 === 0) && i + n <= length)
+        if (emf) {
+          const key = t <= 122 ? t : 0
+          hist[key] = (hist[key] ?? 0) + 1
+          if (t === 1) check(i === 0 && n >= 88)
+          if (t === 70) {
+            check(n >= 12)
+            const size = data.readUInt32LE(i + 8)
+            check(size <= n - 12)
+            commentBytes += size
+            if (size >= 4 && data.readUInt32LE(i + 12) === 0x2b464d45) emfPlus++
+          }
+          if ((t === 27 || t === 54) && points.length < 5) {
+            check(n === 16)
+            points.push([t, data.readInt32LE(i + 8), data.readInt32LE(i + 12)])
+          }
+        }
         if ((emf ? [83, 84, 96, 97, 108] : [0x521, 0xa32]).includes(t)) text++
         if (
           (emf
@@ -94,6 +124,34 @@ export function metafileInventory() {
       check(bitmaps.length + pending.length <= 1000)
       bitmaps.push(...pending)
       stats.verified++
+      if (emf) {
+        stats.commentBytes += commentBytes
+        stats.emfPlus += emfPlus
+        stats.lastBoundsSize = [
+          data.readInt32LE(16) - data.readInt32LE(8) + 1,
+          data.readInt32LE(20) - data.readInt32LE(12) + 1,
+        ]
+        // Compare raw endpoints only. No transforms, playback, escapes or comment decoding.
+        const [a, b, c, d] = points
+        if (
+          points.length === 4 &&
+          a &&
+          b &&
+          c &&
+          d &&
+          a[0] === 27 &&
+          b[0] === 54 &&
+          c[0] === 27 &&
+          d[0] === 54 &&
+          a[1] !== b[1] &&
+          a[2] !== b[2] &&
+          ((a[1] === c[1] && b[1] === d[1] && a[2] === d[2] && b[2] === c[2]) ||
+            (a[1] === d[1] && b[1] === c[1] && a[2] === c[2] && b[2] === d[2]))
+        )
+          stats.crossedDiagonals++
+      }
+      for (const [k, v] of Object.entries(hist))
+        stats.emfRecords[+k] = (stats.emfRecords[+k] ?? 0) + v
       stats.textRecords += text
       stats.bitmapRecords += bitmap
     } catch {

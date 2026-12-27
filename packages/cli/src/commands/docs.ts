@@ -47,6 +47,11 @@ export const docsCommand: CommandDef = {
       description: 'read: Mac stdio recovery',
     },
     {
+      name: 'ocr-region',
+      value: 'xyxy',
+      description: 'review: normalized crop',
+    },
+    {
       name: 'ocr-page',
       value: 'n',
       description: 'read: Mac offline OCR of embedded image or rendered PNG/JPEG (1-based)',
@@ -209,9 +214,19 @@ async function read(
   args: Args,
   ctx: CommandContext,
 ): Promise<CommandResult> {
+  const review = args.flags.recover === 'review',
+    region = args.flags['ocr-region']
+  if (region !== undefined && (!review || typeof region !== 'string'))
+    throw new CliError(EXIT.usage, 'Invalid OCR region')
   if (args.flags.recover !== undefined) {
-    const tiles = args.flags.recover === 'tiles'
-    const allowed = ['json', 'recover', ...(tiles ? ['ocr-page'] : ['text-offset', 'text-limit'])]
+    const tiles = review || args.flags.recover === 'tiles',
+      preview = args.flags.recover === 'preview'
+    const allowed = [
+      'json',
+      'recover',
+      ...(review ? ['ocr-region'] : []),
+      ...(tiles || preview ? ['ocr-page'] : ['text-offset', 'text-limit']),
+    ]
     if (
       process.platform !== 'darwin' ||
       !ctx.bodyCache ||
@@ -220,7 +235,8 @@ async function read(
     )
       throw new CliError(EXIT.usage, 'Invalid local recovery request')
     const path = resolveInput(file, ctx)
-    if (tiles) return readOcrPage(path, args.flags['ocr-page'] ?? true, true)
+    if (tiles || preview)
+      return readOcrPage(path, args.flags['ocr-page'] ?? true, tiles, true, preview, review, region)
     return recoverOffice(path, args.flags)
   }
   if (args.flags['ocr-page'] !== undefined && /\.partial$/i.test(file ?? ''))
