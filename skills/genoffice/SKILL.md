@@ -2,7 +2,7 @@
 name: genoffice
 description: Create, convert, read and edit Office documents locally with GenOffice's command line. Build a new presentation (pptx) from a brief through a checked outline, per-page spec and render pipeline, a new spreadsheet (xlsx) from CSV or JSON data with formulas, a new Word document (docx) from Markdown or HTML, or a PDF; convert between pdf, docx, xlsx, pptx, md, html and csv; read the structure and text of an existing file (including the user's own docx / xlsx / pptx as source material) and apply structured edits to it. Use whenever the user asks for a slide deck, presentation, spreadsheet, workbook, report, Word document or any real Office file, a format conversion, a rewrite of part of an existing document, or wants the result opened in the GenOffice editor. Documents are processed locally; only search, image and media send the query or the referenced file to the provider configured in GenOffice.
 metadata:
-  version: 2.77.0
+  version: 2.78.0
   cli: '>=0.9.0'
 ---
 
@@ -72,6 +72,8 @@ Always add `--json` when a program reads the output: one JSON object on stdout, 
 | Give another agent (or a fresh machine) this skill         | `skill list` → `skill install <agent>` (or `skill path` and copy the file)                                                                       | writing the skill by hand; `install-cli` (that puts `genoffice` on the PATH)             |
 
 ## Behaviour to know
+
+For body text only, run `genoffice docs read <file> --text-only --text-offset 0 --text-limit 8192 --json` on DOC, RTF or DOCX. Repeat with `detail.nextOffset` until null. Check `diagnostic` and `omissions` before reporting recovered text.
 
 For DOCX, `genoffice render report.docx --out shots/ --phonetic-guides --revision-view accepted` shows the result of accepting revisions without saving changes. Use `rejected` for the original readings or `markup` for pending changes. The guide list covers the document body, footnotes and endnotes across the whole file.
 
