@@ -142,6 +142,27 @@ apply as for every other write.
 
 ## MCP server
 
+For read-only body extraction call `docs_read` with `text_only: true`. This
+selects Word 97–2003 DOC, RTF or DOCX by signature. It never changes conversion.
+Set `text_limit` (1–32768, default 8192) and pass back `detail.nextOffset`
+as `text_offset` until null. Offsets and totals count Unicode code points.
+Keep the input unchanged between requests. Each page scans the whole body
+to verify it before returning text. Do not combine with full or block options.
+
+DOC checks the piece table and reports only bad_fkp, bad_stsh, bad_picture
+or bad_atn as recoverable model failures. Limits are 32 MiB input and
+2 million body code units. RTF (8 MiB) supports Unicode and common ANSI
+code pages, without font-specific charset switching. Plain text cannot
+guarantee the rendered visibility of hidden or revised content.
+
+DOCX streams UTF-8 word/document.xml (128 MiB maximum, ZIP32 stored or
+deflated). Paragraphs and rows end with newlines and cells with tabs.
+Large XML tokens, DTDs and altChunk are unsupported. Object counts refer
+to drawing containers and image references, which can overlap. Positions
+are the first 100 occurrences by zero-based body paragraph, not page
+coordinates. No media, linked resources, OCR or macros are run. Use
+`info` with `diagnose: true` for container failures.
+
 For DOCX phonetic guides, `docs_read` returns `baseSizePt` alongside the reading's
 `sizePt` and `offsetPt`. Set `notes: true` to include footnotes and endnotes.
 The base size comes from the text run or the guide's recorded base size and

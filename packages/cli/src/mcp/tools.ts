@@ -70,6 +70,8 @@ const INTEGER_OPTIONS = new Set([
   'slide',
   'page',
   'max',
+  'text-offset',
+  'text-limit',
   'max-chars',
   'max-rows',
   'cols',
@@ -211,9 +213,12 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Read DOCX blocks (0-based), text and phoneticGuides (baseSizePt, sizePt, offsetPt). Use notes for footnotes and endnotes.',
-    positionals: [{ key: 'file', description: 'path of the .docx' }],
+      'Use text_only for read-only DOC/RTF/DOCX body recovery. Repeat with text_offset=nextOffset until null. Default reads DOCX blocks (0-based), text and phoneticGuides (baseSizePt, sizePt, offsetPt). Use notes for footnotes and endnotes.',
+    positionals: [{ key: 'file', description: 'local DOCX path, or DOC or RTF with text_only' }],
     options: [
+      'text-only',
+      'text-offset',
+      'text-limit',
       'range',
       'html',
       'full',

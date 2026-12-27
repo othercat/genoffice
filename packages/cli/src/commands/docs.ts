@@ -21,6 +21,7 @@ import {
   openDocument,
   saveDocument,
 } from '../formats/docx'
+import { readBodyPage } from '../formats/body-page'
 import { previewChars } from '../preview'
 import { checkDocument, DOCS_CHECKS } from '../formats/docx-check'
 import { listSections } from '../formats/docx-sections'
@@ -38,6 +39,21 @@ export const docsCommand: CommandDef = {
   usage:
     'docs <read|apply|check> <file.docx> [options] | docs compare <original.docx> <revised.docx> --out <path>',
   options: [
+    {
+      name: 'text-only',
+      description:
+        'read: extract only body text by signature (DOC, RTF, DOCX). Formatting and auxiliary stories omitted.',
+    },
+    {
+      name: 'text-offset',
+      value: 'n',
+      description: 'read: resume text-only at nextOffset (Unicode characters)',
+    },
+    {
+      name: 'text-limit',
+      value: 'n',
+      description: 'read: text-only page length (1-32768, default 8192)',
+    },
     { name: 'range', value: 'a-b', description: 'read: block index range (default: all)' },
     { name: 'html', description: 'read: also return the range as restricted HTML' },
     { name: 'full', description: 'read: whole block text instead of a 200-character preview' },
@@ -182,6 +198,17 @@ async function read(
   ctx: CommandContext,
 ): Promise<CommandResult> {
   const path = resolveInput(file, ctx)
+  if (flagBool(args, 'text-only')) {
+    if (
+      Object.keys(args.flags).some(
+        (k) => !['json', 'text-only', 'text-offset', 'text-limit'].includes(k),
+      )
+    )
+      throw new CliError(EXIT.usage, 'text-only accepts only text-offset and text-limit')
+    return readBodyPage(path, args.flags['text-offset'], args.flags['text-limit'])
+  }
+  if (flagBool(args, 'text-offset') || flagBool(args, 'text-limit'))
+    throw new CliError(EXIT.usage, 'text pagination requires text-only')
   const doc = await openDocument(readInput(path))
   try {
     const count = doc.editor.state.doc.childCount

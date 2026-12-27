@@ -6,6 +6,7 @@ import { CliError, EXIT } from './result'
 
 export interface ZipDirectoryEntry {
   name: string
+  source?: { offset: number; method: number; crc: number; flags: number; end: number }
   compressed: number
   uncompressed: number
 }
@@ -93,7 +94,11 @@ const MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
  * parts or is larger than a sane directory can be, so a hostile count cannot
  * make the guard allocate.
  */
-export function readZipDirectory(path: string, maxEntries = Infinity): ZipDirectory | null {
+export function readZipDirectory(
+  path: string,
+  maxEntries = Infinity,
+  strict = false,
+): ZipDirectory | null {
   const fd = openSync(path, 'r')
   try {
     const size = fstatSync(fd).size
@@ -120,6 +125,15 @@ export function readZipDirectory(path: string, maxEntries = Infinity): ZipDirect
       count === 0xffff ||
       cdSize === 0xffffffff ||
       cdOffset === 0xffffffff
+    if (
+      strict &&
+      (overflowed ||
+        tail.readUInt32LE(eocd + 4) !== 0 ||
+        tail.readUInt16LE(eocd + 8) !== count ||
+        cdOffset + cdSize !== tailStart + eocd ||
+        eocd + 22 + tail.readUInt16LE(eocd + 20) !== tail.length)
+    )
+      return null
     const loc = eocd - 20
     if (overflowed && loc >= 0 && tail.readUInt32LE(loc) === EOCD64_LOCATOR_SIG) {
       const rec = readAt(fd, u64(tail, loc + 8), 56)
@@ -134,7 +148,8 @@ export function readZipDirectory(path: string, maxEntries = Infinity): ZipDirect
     const cd = readAt(fd, cdOffset, cdSize)
     const entries: ZipDirectoryEntry[] = []
     let p = 0
-    for (let i = 0; i < count && p + 46 <= cd.length; i++) {
+    let i = 0
+    for (; i < count && p + 46 <= cd.length; i++) {
       if (cd.readUInt32LE(p) !== CENTRAL_SIG) break
       let compressed = cd.readUInt32LE(p + 20)
       let uncompressed = cd.readUInt32LE(p + 24)
@@ -157,9 +172,33 @@ export function readZipDirectory(path: string, maxEntries = Infinity): ZipDirect
         }
         q += 4 + len
       }
-      if (!name.endsWith('/')) entries.push({ name, compressed, uncompressed })
+      if (strict) {
+        const flags = cd.readUInt16LE(p + 8)
+        if (
+          flags & 0x2041 ||
+          cd.readUInt16LE(p + 34) !== 0 ||
+          p + 46 + nameLen + extraLen + commentLen > cd.length ||
+          compressed === 0xffffffff ||
+          uncompressed === 0xffffffff
+        )
+          return null
+        if (!name.endsWith('/'))
+          entries.push({
+            name,
+            compressed,
+            uncompressed,
+            source: {
+              flags,
+              method: cd.readUInt16LE(p + 10),
+              crc: cd.readUInt32LE(p + 16),
+              offset: cd.readUInt32LE(p + 42),
+              end: cdOffset,
+            },
+          })
+      } else if (!name.endsWith('/')) entries.push({ name, compressed, uncompressed })
       p += 46 + nameLen + extraLen + commentLen
     }
+    if (strict && (i !== count || p !== cd.length)) return null
     return { count, entries }
   } finally {
     closeSync(fd)
