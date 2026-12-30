@@ -39,12 +39,19 @@ test('a vertical text box is drawn from the menu, typed into, saved and read bac
     const box = docPage.locator('.doc-textbox')
     await expect(box).toHaveCount(1)
     await expect(box).toHaveClass(/doc-textbox-vert/)
-    // a click drops the default box: taller than it is wide
-    const size = (await box.boundingBox())!
-    expect(size.height).toBeGreaterThan(size.width)
-    // the box takes the focus a moment after it is dropped: keys typed before that go to the page
+    // The drop positions the shape over two frames before focusing its editor.
+    // The first node can already have the vertical class but no layout box.
     await expect
       .poll(() => page.evaluate(() => !!document.activeElement?.closest('.doc-textbox-editor')))
+      .toBe(true)
+    await expect
+      .poll(
+        async () => {
+          const size = await box.boundingBox()
+          return size !== null && size.width > 0 && size.height > size.width
+        },
+        { message: 'The default vertical text box should be visible and taller than it is wide' },
+      )
       .toBe(true)
     await page.keyboard.type('Down the box')
     await expect(box).toContainText('Down the box')
