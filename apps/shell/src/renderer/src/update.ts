@@ -95,11 +95,22 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && el('card').classList.contains('check')) api.later()
 })
 
-let receivedState = false
-api.onState((state) => {
-  receivedState = true
+// A newly launched window can miss the final push after reading "checking".
+// Re-read only the main process snapshot, never start another network check.
+let revision = 0
+let refresh: number | undefined
+function applyState(state: UpdateDialogState): void {
+  revision++
+  window.clearTimeout(refresh)
   render(state)
-})
-void api.getState().then((state) => {
-  if (state && !receivedState) render(state)
-})
+  if (phase === 'checking') refresh = window.setTimeout(readState, 1000)
+}
+
+async function readState(): Promise<void> {
+  const requested = revision
+  const state = await api.getState()
+  if (state && requested === revision) applyState(state)
+}
+
+api.onState(applyState)
+void readState()

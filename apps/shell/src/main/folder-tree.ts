@@ -13,9 +13,8 @@ import {
   rmSync,
   statSync,
   unlinkSync,
-  watch,
-  type FSWatcher,
 } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { copyFileExclusiveSync } from '@genoffice/electron-utils/copy-file'
 import type {
@@ -28,8 +27,9 @@ import type {
   RenameResult,
 } from '../shared/home-api'
 import { isValidRenameName } from './rename-validation'
+import { nativeDirectoryWatch, type DirectoryWatch } from './directory-watch'
 import { PerFolderWatch } from './per-folder-watch'
-import { statPathEntries } from './recent-files'
+import { statPathEntriesAsync } from './recent-files'
 import { mkdirDirs } from '@genoffice/electron-utils'
 import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
 
@@ -102,9 +102,9 @@ export function describeRoot(root: string): FolderRoot {
   return { path: root, name: basename(root) || root, usable, readable: usable, removable: false }
 }
 
-function hasVisibleSubfolder(dir: string): boolean {
+async function hasVisibleSubfolder(dir: string): Promise<boolean> {
   try {
-    return readdirSync(dir, { withFileTypes: true }).some(
+    return (await readdir(dir, { withFileTypes: true })).some(
       (d) => d.isDirectory() && !isHiddenEntry(dir, d.name, true),
     )
   } catch {
@@ -112,12 +112,15 @@ function hasVisibleSubfolder(dir: string): boolean {
   }
 }
 
-export function listFolder(dir: string, starredPaths: ReadonlySet<string>): FolderListing {
+export async function listFolder(
+  dir: string,
+  starredPaths: ReadonlySet<string>,
+): Promise<FolderListing> {
   const folders: FolderEntry[] = []
   const filePaths: string[] = []
   let dirents: import('node:fs').Dirent[]
   try {
-    dirents = readdirSync(dir, { withFileTypes: true })
+    dirents = await readdir(dir, { withFileTypes: true })
   } catch {
     return { dir, folders: [], files: [], missing: true }
   }
@@ -127,17 +130,17 @@ export function listFolder(dir: string, starredPaths: ReadonlySet<string>): Fold
       if (isHiddenEntry(dir, d.name, true)) continue
       let mtimeMs: number
       try {
-        mtimeMs = statSync(path).mtimeMs
+        mtimeMs = (await stat(path)).mtimeMs
       } catch {
         continue
       }
-      folders.push({ path, name: d.name, mtimeMs, hasSubfolders: hasVisibleSubfolder(path) })
+      folders.push({ path, name: d.name, mtimeMs, hasSubfolders: await hasVisibleSubfolder(path) })
     } else if (d.isFile() && !isHiddenEntry(dir, d.name, false) && isSupportedTreeFile(d.name)) {
       filePaths.push(path)
     }
   }
   folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  const files: RecentEntry[] = statPathEntries(filePaths, starredPaths)
+  const files: RecentEntry[] = (await statPathEntriesAsync(filePaths, starredPaths))
     .filter((e) => !e.missing)
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
   return { dir, folders, files }
@@ -397,7 +400,7 @@ const hasRecursiveWatch = (): boolean =>
  * show up in the tree the same way as our own edits.
  */
 export class FolderWatcher {
-  private watcher: FSWatcher | PerFolderWatch | null = null
+  private watcher: { close(): void } | null = null
   private pending = new Set<string>()
   private timer: NodeJS.Timeout | null = null
 
@@ -409,14 +412,14 @@ export class FolderWatcher {
   constructor(
     private readonly root: string,
     private readonly onChange: (dirs: string[]) => void,
+    watchDirectory: DirectoryWatch = nativeDirectoryWatch,
   ) {
     try {
+      const note = (filename: string | null) => this.note(filename)
+      const failed = () => this.close()
       this.watcher = hasRecursiveWatch()
-        ? watch(root, { recursive: true, persistent: false }, (_event, filename) => {
-            this.note(filename)
-          })
-        : new PerFolderWatch(root, (filename) => this.note(filename))
-      this.watcher.on('error', () => this.close())
+        ? watchDirectory(root, true, note, failed)
+        : new PerFolderWatch(root, note).on('error', failed)
     } catch {
       this.watcher = null
     }

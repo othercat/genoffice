@@ -383,6 +383,8 @@ import {
   withoutExtraRoot,
 } from './folder-roots'
 import extractWorkerPath from './file-index/extract-worker?modulePath'
+import directoryWorkerPath from './directory-watch-worker.mjs?modulePath'
+import { nativeDirectoryWatch, workerDirectoryWatch } from './directory-watch'
 import { FileIndexer } from './file-index/indexer'
 import { FileIndexStore } from './file-index/store'
 import { normalizeFileSearchSettings, probeDecision, SearchReranker } from './file-index/rerank'
@@ -4222,6 +4224,8 @@ function afterFolderMoved(oldDir: string, newDir: string, filesBefore: readonly 
   for (const file of filesBefore) afterFileMoved(file, rebasePath(file, oldDir, newDir))
 }
 
+const watchDirectory =
+  process.platform === 'darwin' ? workerDirectoryWatch(directoryWorkerPath) : nativeDirectoryWatch
 const folderWatchers = new Map<string, FolderWatcher>()
 
 let fileIndexStore: FileIndexStore | null = null
@@ -4267,12 +4271,16 @@ function ensureFolderWatchers(): void {
   }
   for (const root of wanted) {
     if (folderWatchers.has(root)) continue
-    const watcher = new FolderWatcher(root, (dirs) => {
-      fileIndexer?.refresh()
-      for (const wc of webContents.getAllWebContents()) {
-        if (!wc.isDestroyed()) wc.send(HOME_CHANNELS.folderChanged, dirs)
-      }
-    })
+    const watcher = new FolderWatcher(
+      root,
+      (dirs) => {
+        fileIndexer?.refresh()
+        for (const wc of webContents.getAllWebContents()) {
+          if (!wc.isDestroyed()) wc.send(HOME_CHANNELS.folderChanged, dirs)
+        }
+      },
+      watchDirectory,
+    )
     folderWatchers.set(root, watcher)
   }
 }
@@ -5599,9 +5607,9 @@ function registerHomeIpc(): void {
   // bulk removal a no-op for anything still on disk
   // "Star all files in this folder" (genoffice#3167): the documents the folder's table
   // lists (its own files, not its subfolders'), so Ask AI can answer from them
-  ipcMain.handle(HOME_CHANNELS.starFolderFiles, (_event, dir: unknown): number => {
+  ipcMain.handle(HOME_CHANNELS.starFolderFiles, async (_event, dir: unknown): Promise<number> => {
     if (!insideRoot(dir)) return 0
-    return addStarredFiles(listFolder(dir, new Set()).files.map((file) => file.path))
+    return addStarredFiles((await listFolder(dir, new Set())).files.map((file) => file.path))
   })
 
   ipcMain.handle(HOME_CHANNELS.unstarPaths, (_event, paths: unknown) => {
@@ -6043,7 +6051,7 @@ function registerHomeIpc(): void {
     fileIndexer?.refresh()
   })
 
-  ipcMain.handle(HOME_CHANNELS.listFolder, (_event, dir: unknown): FolderListing => {
+  ipcMain.handle(HOME_CHANNELS.listFolder, async (_event, dir: unknown): Promise<FolderListing> => {
     if (!insideRoot(dir)) return { dir: String(dir), folders: [], files: [] }
     return listFolder(dir, new Set(readStarredFiles()))
   })
@@ -7597,6 +7605,7 @@ registerProjectIpc()
 registerDocsIpc()
 registerHomeIpc()
 registerStudio({
+  watchDirectory,
   window: () => shellWindow,
   tabs: ensureTabManager,
   open: routeDocumentPath,

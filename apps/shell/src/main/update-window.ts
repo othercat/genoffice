@@ -183,6 +183,8 @@ function presentWindow(parent: BrowserWindow | null, state: UpdateDialogState): 
     title: 'strings' in state ? state.strings.title : state.title,
     webPreferences: {
       preload: join(__dirname, '../preload/update.js'),
+      // The first check can open before macOS activates the relaunched app.
+      backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

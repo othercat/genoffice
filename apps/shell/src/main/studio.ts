@@ -1,12 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  existsSync,
-  readFileSync,
-  realpathSync,
-  watch,
-  writeFileSync,
-  type FSWatcher,
-} from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -33,10 +26,12 @@ import type { StudioAction, StudioResult, StudioView } from '../shared/studio-ap
 import type { PresentationRequest, PresentationReply } from '../shared/presentation'
 import { present } from './presentation'
 import type { TabManager } from './tab-manager'
+import type { DirectoryWatch } from './directory-watch'
 import { readAppSettings, writeAppSetting } from './app-settings'
 import { OfficeWrites, matchesReply, verifiedLoad, type LoadedVersion } from './studio-handoff'
 
 interface Host {
+  watchDirectory: DirectoryWatch
   window: () => BrowserWindow | null
   tabs: () => TabManager
   open: (path: string) => boolean
@@ -66,7 +61,7 @@ export function registerStudio(host: Host) {
   const replies = new Map<string, (sender: number, reply: EditorReply) => void>()
   let store: StudioStore | undefined
   let cached: StudioSnapshot | undefined
-  let watchers: FSWatcher[] = []
+  let watchers: ReturnType<DirectoryWatch>[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let operation = false
   function changed() {
@@ -95,10 +90,14 @@ export function registerStudio(host: Host) {
     cached = initial
     for (const dir of ['.office-studio', 'work', 'artifacts', 'inputs', 'exports']) {
       try {
-        const w = watch(join(next.root, dir), { persistent: false }, (_, name) => {
-          if (dir !== '.office-studio' || !name || name === 'project.json') changed()
-        })
-        w.on('error', changed)
+        const w = host.watchDirectory(
+          join(next.root, dir),
+          false,
+          (name) => {
+            if (dir !== '.office-studio' || !name || name === 'project.json') changed()
+          },
+          changed,
+        )
         watchers.push(w)
       } catch {
         /* Refresh still re-hashes files on volumes without watch support. */
