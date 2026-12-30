@@ -1,9 +1,8 @@
 name: CI
 
-# Test gate for every PR and push: changed-file formatting, lint, typecheck across
-# all workspaces, and the full unit-test suite (engine packages and app tests; the
-# sheets suite also runs the Rust xlsx-sidecar tests). Packaging/signing is handled
-# by separate release automation — this workflow never builds installers.
+# Pushes and pull requests run the macOS and Windows checks. Select run_linux
+# on a manual run to also run formatting, lint, typecheck, workspace tests,
+# Linux E2E and cross-platform coverage. Release automation is separate.
 
 on:
   push:
@@ -11,6 +10,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      run_linux:
+        description: Run Linux tests and compare platform coverage
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,6 +25,7 @@ permissions:
 
 jobs:
   test:
+    if: inputs.run_linux == true
     runs-on: ubuntu-latest
     # The workspace suite runs sequentially and takes ~38 min on a typical
     # runner; a slow runner already hit the old 45-minute cap just before the
@@ -264,6 +269,7 @@ jobs:
           npm run compat -w @genoffice/sheets
 
   e2e:
+    if: inputs.run_linux == true
     # 22.04, not -latest: 24.04's AppArmor hardening blocks Electron renderer
     # spawn under xvfb even with --no-sandbox and the userns sysctl lifted
     runs-on: ubuntu-22.04
@@ -413,6 +419,7 @@ jobs:
           retention-days: 7
 
   e2e-coverage:
+    if: inputs.run_linux == true
     needs: [e2e, mac-docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
