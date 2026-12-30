@@ -446,7 +446,7 @@ import {
   setDockHost,
   takeTornTab,
 } from './detached-windows'
-import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater, usesReleaseZip } from './updater'
+import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater, githubUpdateKind } from './updater'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
@@ -5688,7 +5688,7 @@ function registerHomeIpc(): void {
     }
   })
 
-  ipcMain.handle(HOME_CHANNELS.usesReleaseZip, usesReleaseZip)
+  ipcMain.handle(HOME_CHANNELS.githubUpdateKind, githubUpdateKind)
   ipcMain.handle(HOME_CHANNELS.checkRelease, checkForUpdatesNow)
   ipcMain.handle(HOME_CHANNELS.getUpdateChannel, (): UpdateChannel => currentUpdateChannel())
 

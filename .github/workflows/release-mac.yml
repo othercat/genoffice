@@ -31,7 +31,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Test update and preview paths
         run: |
-          npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/mac-install.test.ts tests/window-close-guard.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
+          npm run test -w @genoffice/shell -- tests/github-release.test.ts tests/windows-update-feed.test.ts tests/mac-install.test.ts tests/window-close-guard.test.ts tests/updater.test.ts tests/update-resume.test.ts tests/update-window.test.ts
           npm run test -w @genoffice/docs -- tests/quicklook.test.ts tests/phonetic-guide.test.ts tests/story-revisions.test.ts tests/pagination-preview-revision-spots.test.ts
           npm run test -w @genoffice/cli -- tests/mcp.test.ts tests/render.test.ts tests/help-sync.test.ts
   windows:
@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       sha256: ${{ steps.smoke.outputs.sha256 }}
+      blockmap: ${{ steps.smoke.outputs.blockmap }}
       artifact: ${{ steps.smoke.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,6 +72,7 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
           if ((node -p 'process.arch') -ne 'x64') { throw 'Expected a Windows x64 runner' }
           $env:GENOFFICE_APP_VERSION = $version
+          $env:GENOFFICE_UPDATE_URL = 'https://github.com/othercat/genoffice/releases/latest/download/'
           $env:PPT_MASTER_BUNDLE_DIR = Join-Path $PWD '.release-input/ppt-master/skills/ppt-master'
           $env:BUILD_DIR = Join-Path $env:RUNNER_TEMP 'genoffice-win-build'
           $env:NODE_OPTIONS = '--max-old-space-size=6144'
@@ -109,13 +111,16 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant() -ne $hash) { throw 'Installer changed during verification' }
           $out = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'windows-release')
           Copy-Item -LiteralPath $installer -Destination $out.FullName
+          Copy-Item -LiteralPath "$installer.blockmap" -Destination $out.FullName
+          $mapHash = (Get-FileHash -Algorithm SHA256 "$installer.blockmap").Hash.ToLowerInvariant()
+          "blockmap=$mapHash" >> $env:GITHUB_OUTPUT
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "artifact=windows-release-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
           "### Verified Windows installer`n`n$hash  $name" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.smoke.outputs.artifact }}
-          path: ${{ runner.temp }}/windows-release/*.exe
+          path: ${{ runner.temp }}/windows-release/
           compression-level: 0
           if-no-files-found: error
   # Draft releases require push access. Keep that permission out of dependency
@@ -154,7 +159,7 @@ jobs:
           win="GenOffice-${tag#v}-win-x64.exe"
           jq -e --arg win "$win" '
             .draft and (.prerelease | not) and
-            ([.assets[] | select(.name != $win and .name != "SHA256SUMS-windows.txt")] | length == 3 or length == 4)
+            ([.assets[] | select(.name != $win and .name != ($win + ".blockmap") and .name != "latest.yml" and .name != "SHA256SUMS-windows.txt")] | length == 3 or length == 4)
           ' "$RUNNER_TEMP/draft.json"
           echo "release=$(jq -r .id "$RUNNER_TEMP/draft.json")" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -183,6 +188,7 @@ jobs:
           DRAFT_ID: ${{ steps.draft.outputs.release }}
           ASSETS: ${{ steps.draft.outputs.assets }}
           WINDOWS_SHA256: ${{ needs.windows.outputs.sha256 }}
+          BLOCKMAP_SHA256: ${{ needs.windows.outputs.blockmap }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -199,8 +205,11 @@ jobs:
           windows="$RUNNER_TEMP/windows-release"
           [[ "$WINDOWS_SHA256" =~ ^[0-9a-f]{64}$ ]]
           test "$(shasum -a 256 "$windows/$win" | cut -d' ' -f1)" = "$WINDOWS_SHA256"
-          printf '%s  %s\n' "$WINDOWS_SHA256" "$win" > "$windows/SHA256SUMS-windows.txt"
-          for name in "$win" SHA256SUMS-windows.txt; do
+          [[ "$BLOCKMAP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$(shasum -a 256 "$windows/$win.blockmap" | cut -d' ' -f1)" = "$BLOCKMAP_SHA256"
+          node scripts/windows-update-feed.cjs "$windows" "${TAG#v}"
+          (cd "$windows" && shasum -a 256 "$win" "$win.blockmap" latest.yml > SHA256SUMS-windows.txt)
+          for name in "$win" "$win.blockmap" latest.yml SHA256SUMS-windows.txt; do
             digest="sha256:$(shasum -a 256 "$windows/$name" | cut -d' ' -f1)"
             if ! jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/draft.json"; then
               gh release upload "$TAG" "$windows/$name"
@@ -212,8 +221,8 @@ jobs:
             --argjson ids "$ASSETS" --slurpfile draft "$RUNNER_TEMP/draft.json" '
             .draft and (.prerelease | not) and .tag_name == $tag and
             ([$ids[]] - [.assets[].id] == []) and
-            (([.assets[].name] - [$win, "SHA256SUMS-windows.txt"] | sort) ==
-             ([$draft[0].assets[].name] - [$win, "SHA256SUMS-windows.txt"] | sort))'
+            (([.assets[].name] - [$win, ($win + ".blockmap"), "latest.yml", "SHA256SUMS-windows.txt"] | sort) ==
+             ([$draft[0].assets[].name] - [$win, ($win + ".blockmap"), "latest.yml", "SHA256SUMS-windows.txt"] | sort))'
           test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
           gh api -X PATCH "$repo/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq .html_url

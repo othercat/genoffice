@@ -11,6 +11,13 @@ import { checkProtectedWorkbook } from './smoke-protected-workbook.mjs'
 
 const executable = resolve(process.argv[2])
 const version = process.argv[3]
+const config = await readFile(join(dirname(executable), 'resources', 'app-update.yml'), 'utf8')
+assert.match(config, /^provider: generic\s*$/m)
+assert.match(
+  config,
+  /^url: https:\/\/github\.com\/othercat\/genoffice\/releases\/latest\/download\/?\s*$/m,
+)
+assert.match(config, /^useMultipleRangeRequest: false\s*$/m)
 const scratch = await mkdtemp(join(tmpdir(), 'genoffice-release-'))
 const env = {
   ...process.env,

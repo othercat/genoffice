@@ -346,8 +346,9 @@ const homeApi: HomeApi = {
     if (!isUiLanguage(lang)) throw new Error('Invalid language.')
     await ipcRenderer.invoke(HOME_CHANNELS.setLanguage, lang)
   },
-  async usesReleaseZip() {
-    return (await ipcRenderer.invoke(HOME_CHANNELS.usesReleaseZip)) === true
+  async githubUpdateKind() {
+    const kind = await ipcRenderer.invoke(HOME_CHANNELS.githubUpdateKind)
+    return kind === 'zip' || kind === 'nsis' ? kind : null
   },
   async checkRelease() {
     await ipcRenderer.invoke(HOME_CHANNELS.checkRelease)

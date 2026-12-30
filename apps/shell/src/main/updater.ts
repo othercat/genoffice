@@ -530,6 +530,11 @@ const MANUAL_FALLBACK_AFTER = 2
 // feed (see manualDownloadUrlFor), which matches channel, track, and arch.
 const DOWNLOAD_PAGE_URL = RELEASE_PAGE
 
+export function githubUpdateKind(): 'zip' | 'nsis' | null {
+  if (process.platform === 'win32' && updateFeedBaseUrl() === RELEASE_FEED) return 'nsis'
+  return usesReleaseZip() ? 'zip' : null
+}
+
 export function usesReleaseZip(): boolean {
   return (
     process.platform === 'darwin' &&
@@ -640,6 +645,7 @@ const CHANNEL_FEED: Record<UpdateChannel, string> = { stable: 'latest', beta: 'b
 // true once the packaged-run updater is configured; channel switches before
 // that (or in dev runs) must not touch electron-updater
 let updaterActive = false
+let missingFeed = false
 
 // The check in flight is quiet when a background timer started it: the package
 // then downloads in the background and the app installs it when it quits
@@ -716,7 +722,7 @@ export function applyUpdateChannel(channel: UpdateChannel): void {
   resetDownloadFlow?.()
   // the user asked for this channel: it gets the card, not a quiet download
   quietCheck = false
-  autoUpdater.channel = usesReleaseZip() ? 'latest' : CHANNEL_FEED[channel]
+  autoUpdater.channel = githubUpdateKind() ? 'latest' : CHANNEL_FEED[channel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -788,7 +794,13 @@ export async function checkForUpdatesNow(): Promise<void> {
       const { response } = await dialog.showMessageBox({
         type: 'info',
         title: tUpd(lang, 'updTitle'),
-        message: tUpd(lang, 'updManual'),
+        message: missingFeed
+          ? lang === 'zh'
+            ? '此安装包未配置可用的更新地址。请从 GitHub 下载并安装最新版。'
+            : lang === 'en'
+              ? 'This build has no usable update feed. Download the latest release from GitHub.'
+              : tUpd(lang, 'updManual')
+          : tUpd(lang, 'updManual'),
         buttons: ['OK', tUpd(lang, 'updOpenDownload')],
         defaultId: 0,
         cancelId: 0,
@@ -868,11 +880,15 @@ export function initAutoUpdater(
   )
     return
 
+  missingFeed =
+    (process.platform === 'darwin' || process.platform === 'win32') && !updateFeedBaseUrl()
+  if (missingFeed) return
   updaterActive = true
-  const releaseZip = usesReleaseZip()
+  const github = githubUpdateKind()
+  const releaseZip = github === 'zip'
   let offer: UpdateInfo | null = null
   let verifiedZip: string | null = null
-  autoUpdater.channel = releaseZip ? 'latest' : CHANNEL_FEED[initialChannel]
+  autoUpdater.channel = github ? 'latest' : CHANNEL_FEED[initialChannel]
   // the channel setter unconditionally flips allowDowngrade to true; force it
   // back off since a beta user switching to stable must not downgrade
   autoUpdater.allowDowngrade = false
@@ -882,8 +898,8 @@ export function initAutoUpdater(
   // root password dialog standing in front of a quit the user did not relate
   // to an update is worse than the click the explicit button asks for.
   autoUpdater.autoInstallOnAppQuit = !isLinuxDeb && !releaseZip
-  // The fork handles ZIP deltas itself. Do not also request Squirrel blockmaps.
-  autoUpdater.disableDifferentialDownload = true
+  // The Mac ZIP has its own delta format. Only GitHub NSIS ships NSIS blockmaps.
+  autoUpdater.disableDifferentialDownload = github !== 'nsis'
   installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
   trackMetadataRequest()
 
@@ -1073,7 +1089,7 @@ export function initAutoUpdater(
     }
     latestSeenVersion = info.version
     offer = info
-    manualDownloadUrl = releaseZip ? RELEASE_PAGE : manualDownloadUrlFor(info)
+    manualDownloadUrl = github ? RELEASE_PAGE : manualDownloadUrlFor(info)
     log('update available:', info.version)
     if (quietCheck && silentInstallEnabled() && !isLinuxDeb && !releaseZip) {
       // quiet path: no card, the package downloads in the background and the

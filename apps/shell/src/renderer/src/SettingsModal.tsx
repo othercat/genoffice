@@ -1829,7 +1829,7 @@ export function SettingsModal({
   const [legacyImportPrompt, setLegacyImportPrompt] = useState(true)
   const [pdfDefaultZoom, setPdfDefaultZoom] = useState<PdfDefaultZoom>('width')
   const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
-  const [releaseZip, setReleaseZip] = useState(false)
+  const [githubUpdate, setGithubUpdate] = useState<'zip' | 'nsis' | null>(null)
   const [appVersion, setAppVersion] = useState('')
   const [updateState, setUpdateState] = useState<UpdateUiState | null>(null)
 
@@ -1886,8 +1886,8 @@ export function SettingsModal({
     void window.aiOffice.getAuthorName?.().then((v) => {
       if (alive) setAuthorName(v)
     })
-    void window.aiOffice.usesReleaseZip?.().then((enabled) => {
-      if (alive) setReleaseZip(enabled)
+    void window.aiOffice.githubUpdateKind?.().then((kind) => {
+      if (alive) setGithubUpdate(kind)
     })
     void window.aiOffice.getUpdateChannel?.().then((ch) => {
       if (alive) setChannel(ch)
@@ -2518,14 +2518,18 @@ export function SettingsModal({
                     )}
                   </div>
                 )}
-                {releaseZip ? (
+                {githubUpdate ? (
                   <div className="set-field">
                     <div className="set-field-text">
                       <label className="set-field-label">GitHub · othercat/genoffice</label>
                       <div className="set-field-desc">
-                        {lang === 'zh'
-                          ? '稳定版 · 安装在个人“应用程序”文件夹时，更新验签后自动重启'
-                          : 'Stable · Updates verify and restart automatically in ~/Applications'}
+                        {githubUpdate === 'nsis'
+                          ? lang === 'zh'
+                            ? '稳定版 · 优先增量下载，必要时下载完整安装包'
+                            : 'Stable · Uses differential downloads when available'
+                          : lang === 'zh'
+                            ? '稳定版 · 安装在个人“应用程序”文件夹时，更新验签后自动重启'
+                            : 'Stable · Updates verify and restart automatically in ~/Applications'}
                       </div>
                     </div>
                     <button
@@ -2576,7 +2580,7 @@ export function SettingsModal({
                     }}
                   />
                 </div>
-                {!releaseZip && (
+                {githubUpdate !== 'zip' && (
                   <div className="set-field">
                     <div className="set-field-text">
                       <div className="set-field-stack">

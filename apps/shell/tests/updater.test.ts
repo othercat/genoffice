@@ -172,9 +172,8 @@ beforeEach(() => {
   showMessageBox.mockReset()
   showMessageBox.mockImplementation(() => Promise.resolve({ response: 0 }))
   readFileSyncMock.mockReset()
-  readFileSyncMock.mockImplementation(() => {
-    throw new Error('no app-update.yml')
-  })
+  Object.defineProperty(process, 'resourcesPath', { value: '/res', configurable: true })
+  readFileSyncMock.mockReturnValue('provider: generic\nurl: https://cdn.example.com/\n')
   setPlatform('darwin')
 })
 
@@ -215,6 +214,21 @@ describe('initAutoUpdater', () => {
     expect(checkForUpdates).not.toHaveBeenCalled()
     vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
     expect(checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses stable NSIS blockmaps for GitHub Windows builds even with a saved beta preference', async () => {
+    setPlatform('win32')
+    readFileSyncMock.mockReturnValue(
+      'provider: generic\nurl: https://github.com/othercat/genoffice/releases/latest/download\n',
+    )
+    const { initAutoUpdater, applyUpdateChannel, githubUpdateKind } = await loadUpdater()
+    initAutoUpdater(() => null, 'beta')
+    expect(githubUpdateKind()).toBe('nsis')
+    expect(updaterState.channel).toBe('latest')
+    expect(updaterState.disableDifferentialDownload).toBe(false)
+    applyUpdateChannel('beta')
+    expect(updaterState.channel).toBe('latest')
+    expect(updaterState.allowDowngrade).toBe(false)
   })
 
   it('re-checks on the periodic interval', async () => {
@@ -732,19 +746,28 @@ describe('manual download fallback', () => {
   it('rejects a non-HTTPS baked feed URL', async () => {
     Object.defineProperty(process, 'resourcesPath', { value: '/res', configurable: true })
     readFileSyncMock.mockReturnValue('url: http://cdn.example.com/mac\n')
-    const actions = await failTwiceIntoManual(macFiles)
-    actions.onOpenDownload()
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(() => null)
+    showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await checkForUpdatesNow()
+    expect(checkForUpdates).not.toHaveBeenCalled()
     expect(openExternal).toHaveBeenCalledWith(
       'https://github.com/othercat/genoffice/releases/latest',
     )
   })
 
-  it('falls back to the generic download page when the feed base cannot be read', async () => {
-    // readFileSyncMock throws by default (no app-update.yml)
-    const actions = await failTwiceIntoManual([
-      { url: 'https://attacker.example/GenOffice-0.2.0-arm64.dmg' },
-    ])
-    actions.onOpenDownload()
+  it.each(['darwin', 'win32'])('offers manual installation without a feed on %s', async (os) => {
+    setPlatform(os)
+    readFileSyncMock.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(() => null)
+    vi.advanceTimersByTime(FIRST_CHECK_DELAY_MS)
+    showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await checkForUpdatesNow()
+    expect(checkForUpdates).not.toHaveBeenCalled()
+    expect(showUpdateCheck).not.toHaveBeenCalled()
     expect(openExternal).toHaveBeenCalledWith(
       'https://github.com/othercat/genoffice/releases/latest',
     )

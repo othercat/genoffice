@@ -75,6 +75,8 @@ Always add `--json` when a program reads the output: one JSON object on stdout, 
 
 On macOS, use `genoffice docs read scans.docx --ocr-page 1 --json` for offline Chinese and English OCR. In MCP, call `docs_read` with `ocr_page: 1` and the file path. Follow `detail.nextPage` until null. The index follows embedded images in DOCX, XLSX, PPTX, XLS or PPT, not physical pages. A standalone PNG or JPEG counts as one image. Check line confidence and rotation before using the text. Use this option separately from body extraction.
 
+On macOS, use local stdio MCP `docs_read` with `recover: "review"`, `ocr_page: 1` and `ocr_region: "0,0,1,0.5"` to review the top half of the first image. The internal flags `--recover` and `--ocr-region` require that MCP session. Coordinates are normalized left, top, right, bottom from the top left.
+
 For body text only, run `genoffice docs read <file> --text-only --text-offset 0 --text-limit 8192 --json` on DOC, RTF or DOCX. Repeat with `detail.nextOffset` until null. Check `diagnostic` and `omissions` before reporting recovered text.
 
 For DOCX, `genoffice render report.docx --out shots/ --phonetic-guides --revision-view accepted` shows the result of accepting revisions without saving changes. Use `rejected` for the original readings or `markup` for pending changes. The guide list covers the document body, footnotes and endnotes across the whole file.

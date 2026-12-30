@@ -969,6 +969,9 @@ if (updateUrl) {
     {
       provider: 'generic',
       url: updateUrl.replace(/\/+$/, ''),
+      ...(updateUrl.startsWith('https://github.com/othercat/genoffice/releases/')
+        ? { useMultipleRangeRequest: false }
+        : {}),
       channel: 'latest',
     },
   ]
