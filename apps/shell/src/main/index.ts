@@ -446,7 +446,12 @@ import {
   setDockHost,
   takeTornTab,
 } from './detached-windows'
-import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater, githubUpdateKind } from './updater'
+import {
+  applyUpdateChannel,
+  checkForUpdatesNow,
+  initAutoUpdater,
+  githubUpdateKind,
+} from './updater'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
